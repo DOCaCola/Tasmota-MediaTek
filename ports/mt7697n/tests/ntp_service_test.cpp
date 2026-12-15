@@ -44,7 +44,8 @@ class WiFiUDP {
   void stop() { ++closes; open = false; rx.clear(); }
   int parsePacket() { return rx.size(); }
   IPAddress remoteIP() { return source; }
-  unsigned remotePort() { return port; }
+  // Like the BSP: sin_port without ntohs (network byte order).
+  unsigned remotePort() { return uint16_t(port >> 8 | port << 8); }
   size_t read(uint8_t* data, size_t size) {
     assert(size <= rx.size()); memcpy(data, rx.data(), size); rx.clear(); return size;
   }

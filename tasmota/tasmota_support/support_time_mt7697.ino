@@ -14,6 +14,12 @@ static struct {
   bool pending = false;
 } NativeNtp;
 
+// The BSP's WiFiUDP::remotePort() returns sockaddr_in.sin_port unconverted, i.e.
+// in network byte order (123 reads as 0x7b00 on this little-endian core).
+uint16_t NativeUdpPortFromWire(uint16_t wire) {
+  return uint16_t(wire >> 8 | wire << 8);
+}
+
 void NativeNtpClose(uint32_t delay_ms) {
   NativeNtp.udp.stop();
   NativeNtp.pending = false;
@@ -33,7 +39,7 @@ void WifiPollNtp(void) {
     // One datagram per loop bounds work even when unsolicited traffic arrives.
     int size = NativeNtp.udp.parsePacket();
     if (size >= 48 && NativeNtp.udp.remoteIP() == NativeNtp.address &&
-        NativeNtp.udp.remotePort() == 123) {
+        NativeUdpPortFromWire(NativeNtp.udp.remotePort()) == 123) {
       uint8_t packet[48];
       uint32_t seconds, nanos;
       if (NativeNtp.udp.read(packet, sizeof(packet)) == sizeof(packet) &&
