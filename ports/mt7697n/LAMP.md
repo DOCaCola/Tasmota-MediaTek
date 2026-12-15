@@ -109,8 +109,8 @@ step per channel, linear while the brightness is unchanged and cubic when it
 changes (transition manager 0x100c233a). A command for one light does not
 restart a running fade of the other.
 
-Validation: the port matches the unmodified stock code in Unicorn for 329682
-colour/brightness inputs (a 16-step grid at seven brightness levels, 300000
+Validation: the port matches the unmodified stock code in Unicorn for all
+16777216 colours at 100% and for 329682 further colour/brightness inputs (a 16-step grid at seven brightness levels, 300000
 random inputs and the primaries at every brightness); the
 stock interpolation matches the scalar step for 20000 random steps (60000
 channel values). `stock_ceiling4_ambient.h` holds 1606 conversion and 300 fade
