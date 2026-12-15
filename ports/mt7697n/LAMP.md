@@ -7,6 +7,11 @@ calibrated PWM targets and ordinary setting-transition algorithm.
 - `LampNight 0/1` selects day/night without changing power. Each group remembers
   its own dimmer. Schema 3 preserves the selected group's existing dimmer;
   the other defaults to day 10% or night 5%. Off retains brightness.
+- `LampNightLight` treats the night LED as its own light (Home Assistant JSON
+  schema: `{"state":"ON","brightness":40}`, also `ON`, `OFF`, `0..100`). ON
+  selects night, sets the brightness if given and powers the white group; OFF
+  powers it off and selects daylight again. State is published retained to
+  `stat/<topic>/NIGHTLIGHT`; discovery announces it as a dimmable light.
 - `Fade 0` applies targets immediately. `Fade 1` uses calibrated duty-space
   transitions. `Speed` sets duration to speed * 500 ms; scheduler interval 10 ms.
   New settings replace the current transition from its last emitted PWM duty.
@@ -89,7 +94,7 @@ by the driver): Power1/Dimmer1/Color is the ambient RGB light, Power2/Dimmer2/CT
 the white group. `LampNight` switches the white group between daylight and the
 night LED, so those two never run together, as in stock; the ambient light is
 independent. Home Assistant's Tasmota integration creates one RGB and one CT
-light; the night LED switch is announced as before. First boot sets the stock
+light; the night LED is announced as its own dimmable light (see `LampNightLight`). First boot sets the stock
 defaults: ambient orange (0xFF8000) at 100% and cold white at 10%, all off.
 
 `ylxd01yl_ambient.h` reproduces stock `yglc_mixer_rgb_compute` 0x100ef960 in RGB
