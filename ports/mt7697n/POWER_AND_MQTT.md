@@ -67,3 +67,16 @@ on reconnect and can immediately override the local boot decision.
 Hardware tests with a temporary local broker verified these controls, state and
 availability messages, separate dimmer restoration, SetOption20, and night PWM
 readback. Original broker and light settings were restored after the test.
+
+## Home Assistant discovery and NTP (hardware-verified 2026-12-14)
+
+`USE_TASMOTA_DISCOVERY` is enabled in `tasmota_configurations_mt7697.h`; Home Assistant's
+Tasmota integration creates the light with brightness and CT. The night LED is not a
+Tasmota light channel, so with `USE_YLXD01YL_LIGHT` the discovery driver also publishes a
+retained Home Assistant MQTT switch at `homeassistant/switch/<MAC>_lampnight/config`
+(`LampNight 1/0`, state from `tele/<topic>/STATE`, device joined by MAC connection).
+`SetOption19 1` clears it together with the Tasmota discovery message.
+
+The LinkIt BSP `WiFiUDP::remotePort()` returns `sin_port` in network byte order. The NTP
+client converts it (`NativeUdpPortFromWire`) before checking for source port 123; before
+this fix every reply was discarded and the clock stayed at 1970.
