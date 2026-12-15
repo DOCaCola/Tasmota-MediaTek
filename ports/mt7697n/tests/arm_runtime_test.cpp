@@ -8,7 +8,11 @@
 #include <stdarg.h>
 #include <sys/time.h>
 #include "../ylxd01yl_light.h"
+#ifdef MT7697_LAMP_CEILING3
+#include "stock_ceiling3_vectors.h"
+#else
 #include "stock_light_vectors.h"
+#endif
 #include "../../../lib/default/Ext-printf/src/ext_printf.h"
 #include "../../../lib/default/Ext-printf/src/arm_va.h"
 
