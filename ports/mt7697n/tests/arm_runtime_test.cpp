@@ -12,6 +12,8 @@
 #include "stock_ceiling3_vectors.h"
 #elif defined(MT7697_LAMP_CEILING4)
 #include "stock_ceiling4_vectors.h"
+#include "../ylxd01yl_ambient.h"
+#include "stock_ceiling4_ambient.h"
 #else
 #include "stock_light_vectors.h"
 #endif
@@ -105,5 +107,15 @@ extern "C" int run_tests() {
   for (const auto& v:stock_targets) {
     if (!ylxd01yl::equal(ylxd01yl::target(v.kelvin,v.percent,false),v.result)) return 21;
   }
+#ifdef MT7697_LAMP_CEILING4
+  for (const auto& v:stock_ambient) {
+    const auto o=ylxd01yl::ambient(v.r,v.g,v.b,v.percent);
+    if (o.r!=v.pwm[0] || o.g!=v.pwm[1] || o.b!=v.pwm[2]) return 22;
+  }
+  for (const auto& v:stock_ambient_fades) {
+    for (unsigned i=0;i<3;++i)
+      if (ylxd01yl::scalar(v.start[i],v.end[i],v.k,v.n,v.previous[i],v.cubic)!=v.result[i]) return 23;
+  }
+#endif
   return 0;
 }

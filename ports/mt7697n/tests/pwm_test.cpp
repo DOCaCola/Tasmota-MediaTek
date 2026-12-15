@@ -62,8 +62,8 @@ hal_pwm_status_t hal_pwm_set_duty_cycle(hal_pwm_channel_t channel, uint32_t duty
   // These invariants are checked at every hardware write, not just at the end.
   assert(duties[32] + duties[33] <= kMaxCombinedCounts);
   assert(duties[31] <= kNightPeriodCounts);
-  // The ambient (RGB) channels of the Ceiling 4 are never driven by this backend.
-  assert(!duties[30] && !duties[37] && !duties[38]);
+  // Ceiling 4 ambient (RGB) channels stay inside the stock 7 W envelope at every write.
+  assert(76*duties[30] + 58*duties[38] + 55*duties[37] <= 140093);
   assert(duties[31] == 0 || (duties[32] == 0 && duties[33] == 0));
   return HAL_PWM_STATUS_OK;
 }
@@ -136,5 +136,29 @@ int main() {
   assert(!light.night(100));
   assert(all_zero() && all_stopped());
   assert(!light.daylight(1, 0));
+#ifdef MT7697_LAMP_CEILING4
+  ylxd01yl::Pwm rgb;
+  assert(!rgb.ambient(1, 0, 0));                   // not ready
+  assert(rgb.begin());
+  assert(rgb.ambient(1842, 0, 0) && duties[30] == 1842 && !duties[38] && !duties[37]);
+  assert(rgb.daylight(4000, 0) && duties[30] == 1842);   // groups are independent
+  assert(rgb.night(kNightPeriodCounts) && duties[30] == 1842 && !duties[32]);
+  assert(rgb.ambient(0, 2000, 0) && !duties[30] && duties[38] == 2000);
+  assert(rgb.ambient(0, 0, 2000) && duties[37] == 2000 && !duties[38]);
+  const unsigned rgb_writes = writes;
+  assert(!rgb.ambient(2000, 0, 0));                // 7.6 W > 7 W
+  assert(!rgb.ambient(2001, 0, 0) && !rgb.ambient(0, 2001, 0) && !rgb.ambient(0, 0, 2001));
+  assert(!rgb.ambient(1000, 2000, 2000));
+  assert(writes == rgb_writes && duties[37] == 2000);
+  assert(rgb.ambient(529, 787, 530));
+  ylxd01yl::PwmStatus rgb_status;
+  assert(rgb.status(rgb_status) && rgb_status.duty[3] == 529 && rgb_status.duty[4] == 787 &&
+         rgb_status.duty[5] == 530 && rgb_status.frequency[5] == 20000);
+  assert(rgb.off() && all_zero());
+  assert(rgb.ambient(100, 100, 100));
+  fail_next = true;
+  assert(!rgb.ambient(200, 100, 100));
+  assert(all_zero() && all_stopped() && !rgb.ambient(1, 0, 0));
+#endif
   puts("PWM invariants passed: zero-before-mux, physical channel mapping, transition envelope, exclusion, bounds, HAL failure.");
 }

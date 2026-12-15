@@ -69,9 +69,8 @@ correction are instruction-identical to the Ceiling 3; the differences are data:
 - night LED at 20 kHz with 2000 counts (stock PWM table 0x101509b8); night
   duty is `percent × 20`, without correction, minimum brightness 0;
 - three ambient RGB outputs, GPIO29/PWM30 red, GPIO59/PWM38 green and
-  GPIO58/PWM37 blue at 20 kHz. This build configures them like stock (zero
-  duty before pinmux) and keeps them at zero; there is no ambient light
-  control yet.
+  GPIO58/PWM37 blue at 20 kHz (2000 counts), configured like stock (zero duty
+  before pinmux).
 
 Unicorn execution of the unmodified 2.0.2_0056 converter matches the driver for
 all 404101 Kelvin x percent pairs, for the runtime minimum 15 and the raw
@@ -82,6 +81,43 @@ steps change, and `stock_ceiling4_fades.h` holds that output.
 and target vectors. With the 10% floor added to both channels, stock reaches up
 to 4163 combined daylight counts (4162 K, 100%). `Status 2`/`Status 0` report
 "YLXD01YL, Ceiling 4 calibration".
+
+### Ceiling 4 ambient light
+
+The Ceiling 4 build is a Tasmota split light (`LT_RGBWC`, SetOption37 128, set
+by the driver): Power1/Dimmer1/Color is the ambient RGB light, Power2/Dimmer2/CT
+the white group. `LampNight` switches the white group between daylight and the
+night LED, so those two never run together, as in stock; the ambient light is
+independent. Home Assistant's Tasmota integration creates one RGB and one CT
+light; the night LED switch is announced as before. First boot sets the stock
+defaults: ambient orange (0xFF8000) at 100% and cold white at 10%, all off.
+
+`ylxd01yl_ambient.h` reproduces stock `yglc_mixer_rgb_compute` 0x100ef960 in RGB
+mode with the runtime configuration of `yglc_init_settings`: sRGB decoding
+(the 256 stock results of its own power approximation are tabulated), XYZ and
+xy, the pure-primary shortcut (exact or within the stock xy tolerance boxes),
+gamut mapping onto the device triangle (0x100ef690), the XYZ→device matrix with
+normalization (0x100ef600, 0x100ef574), brightness with minimum 5, the flux
+balancer (weights 165.34/239.5/43.716) and the power cap 0x100ee4fc
+(7.6/5.8/5.5 W per channel at full duty, 7 W total), then +0.49 rounding.
+Fused multiply-adds, operation order and the ARM comparison results for NaN
+(black) are kept. Two stock properties follow from this: white saturates at
+about 39% brightness (529/787/530 counts), and pure red is limited to 1842.
+
+Ambient fades use stock `rgb_interpolate` 0x100ef374: the night LED's scalar
+step per channel, linear while the brightness is unchanged and cubic when it
+changes (transition manager 0x100c233a). A command for one light does not
+restart a running fade of the other.
+
+Validation: the port matches the unmodified stock code in Unicorn for 329682
+colour/brightness inputs (a 16-step grid at seven brightness levels, 300000
+random inputs and the primaries at every brightness); the
+stock interpolation matches the scalar step for 20000 random steps (60000
+channel values). `stock_ceiling4_ambient.h` holds 1606 conversion and 300 fade
+vectors from the stock code, checked on the host and on Cortex-M4
+(`arm_runtime_test.py`). `ambient_test.cpp` also checks the PWM power envelope
+(76r + 58g + 55b <= 140093, i.e. 7 W plus the rounding of three channels) for
+every colour at 1%, 39% and 100%; the PWM backend rejects any write outside it.
 
 ## Pins and PWM
 

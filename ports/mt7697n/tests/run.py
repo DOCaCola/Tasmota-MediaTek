@@ -67,6 +67,7 @@ if __name__ == "__main__":
          ceiling4),
         ("pwm", [HERE / "pwm_test.cpp", PORT / "ylxd01yl_pwm.cpp"], []),
         ("pwm-ceiling4", [HERE / "pwm_test.cpp", PORT / "ylxd01yl_pwm.cpp"], ceiling4),
+        ("ambient-ceiling4", [HERE / "ambient_test.cpp"], ceiling4),
     ):
         executable = output / (name + ".exe")
         subprocess.run([options.cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",

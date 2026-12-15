@@ -28,6 +28,14 @@ constexpr unsigned kChannels = 3;
 constexpr uint32_t kFloorCounts = uint32_t(kFloorPercent/100.0f*float(kPeriodCounts));
 constexpr uint32_t kMaxCombinedCounts = kPeriodCounts + kFloorCounts;
 static_assert(kFloorCounts == (kFloorPercent == 8.0f ? 320 : 400), "stock floor counts");
+#ifdef MT7697_LAMP_CEILING4
+// Ambient outputs: 2000 counts each. Stock caps 7.6 W·r + 5.8 W·g + 5.5 W·b (per full
+// duty) at 7 W before rounding each channel up by at most 0.49 count; in tenths of a
+// watt-count that is 76r + 58g + 55b <= 140000 + 93.
+constexpr uint32_t kAmbientPeriodCounts = 2000;
+constexpr uint32_t kAmbientPowerBound = 140093;
+constexpr uint32_t ambientPower(uint32_t r, uint32_t g, uint32_t b) { return 76*r + 58*g + 55*b; }
+#endif
 
 struct PwmStatus {
   uint32_t duty[kChannels] = {}, frequency[kChannels] = {};
@@ -37,17 +45,21 @@ struct PwmStatus {
 // Counts are calibrated hardware duties, not brightness or color temperature.
 // The caller must apply the stock calibration before using this backend.
 // Channel order: warm, cold, night, then (Ceiling 4) ambient red, green, blue.
-// The ambient channels are held at zero by this backend.
 class Pwm {
  public:
   bool begin();
   bool daylight(uint32_t warm, uint32_t cold);
   bool night(uint32_t duty);
+#ifdef MT7697_LAMP_CEILING4
+  // Calibrated ambient counts (ylxd01yl_ambient.h); independent of the white group.
+  bool ambient(uint32_t red, uint32_t green, uint32_t blue);
+#endif
   bool off();
   bool status(PwmStatus& result) const;
 
  private:
-  bool apply(uint32_t warm, uint32_t cold, uint32_t night);
+  bool apply(const uint32_t (&next)[kChannels]);
+  bool white(uint32_t warm, uint32_t cold, uint32_t night);
   bool shutdown();
   bool ready_ = false;
   uint32_t duties_[kChannels] = {};
