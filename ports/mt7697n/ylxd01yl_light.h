@@ -28,6 +28,23 @@ constexpr Calibration calibration[] = {
   {6000, 0x1.cc3fd8p+1f, 0x1.52e428p+6f},
   {6500, 0x0p+0f, 0x1.9p+6f}
 };
+#elif defined(MT7697_LAMP_CEILING4)
+// Yeelight Ceiling 4 (yeelink.light.ceiling4) stock 2.0.2_0056 table at
+// 0x10144018, same row layout and converter code (0x100eeef8) as the Ceiling 3.
+// Its floor at +0x154/+0x158 is 10% instead of 8% (kFloorPercent).
+constexpr Calibration calibration[] = {
+  {2700, 0x1.9p+6f, 0x0p+0f},
+  {3000, 0x1.50c77ap+6f, 0x1.ffb2dep+2f},
+  {3200, 0x1.305ebap+6f, 0x1.f924acp+3f},
+  {3400, 0x1.1427f8p+6f, 0x1.766486p+4f},
+  {4000, 0x1.8ab816p+5f, 0x1.5fa7b6p+5f},
+  {4500, 0x1.19ded4p+5f, 0x1.cf8f62p+5f},
+  {5000, 0x1.666d8p+4f, 0x1.15abf6p+6f},
+  {5500, 0x1.809a9ep+3f, 0x1.34f822p+6f},
+  {5800, 0x1.27e24ep+3f, 0x1.42d502p+6f},
+  {6000, 0x1.9d51bap+1f, 0x1.60fabep+6f},
+  {6500, 0x0p+0f, 0x1.9p+6f}
+};
 #else
 // Stock 1.5.9_0189 table at 0x1012be60.
 constexpr Calibration calibration[] = {
@@ -52,8 +69,9 @@ inline float interpolate(float x, const Calibration& a, const Calibration& b,
 }
 
 // Stock converter 0x100f0d90 and correction 0x100f0cc8. Brightness is a
-// linear fraction. A nonzero channel occupies 8..100% electrical duty;
-// zero is a separate off state, not an 8% brightness clamp.
+// linear fraction. A nonzero channel occupies floor..100% electrical duty
+// (8%, Ceiling 4: 10%; both read from the table's +0x154/+0x158 floats);
+// zero is a separate off state, not a floor brightness clamp.
 inline Duties daylightFraction(unsigned kelvin, float brightness) {
   if (brightness > 1.0f) brightness = 1.0f;
   if (brightness <= 0.0f) return {0,0,0};
@@ -68,8 +86,8 @@ inline Duties daylightFraction(unsigned kelvin, float brightness) {
     if (i == 8) --i;
     warm=interpolate(kelvin,calibration[i],calibration[i+1],calibration[i+2],true);
     cold=interpolate(kelvin,calibration[i],calibration[i+1],calibration[i+2],false);
-    if (warm < 8.0f) { warm=0; cold=100; }
-    if (cold < 8.0f) { cold=0; warm=100; }
+    if (warm < kFloorPercent) { warm=0; cold=100; }
+    if (cold < kFloorPercent) { cold=0; warm=100; }
   }
   const auto duty = [brightness](float coefficient) -> uint32_t {
     if (coefficient == 0) return 0;
@@ -77,7 +95,8 @@ inline Duties daylightFraction(unsigned kelvin, float brightness) {
     // Cancelling total/total changes rounding by one count on some inputs.
     const float uncorrected=(coefficient/100.0f*brightness)*kPeriodCounts;
     const float normalized=uncorrected/kPeriodCounts;
-    const float corrected=__builtin_fmaf(-(0.08f-1.0f),normalized,0.08f);
+    constexpr float share=kFloorPercent/100.0f;
+    const float corrected=__builtin_fmaf(-(share-1.0f),normalized,share);
     return uint32_t(corrected*kPeriodCounts+0.49f);
   };
   return {duty(warm),duty(cold),0};
@@ -90,7 +109,7 @@ inline Duties daylight(unsigned kelvin, unsigned brightness) {
 inline uint32_t nightFraction(float brightness) {
   if (brightness > 1.0f) brightness = 1.0f;
   if (brightness <= 0.0f) return 0;
-  return uint32_t(brightness*kPeriodCounts+0.49f);
+  return uint32_t(brightness*kNightPeriodCounts+0.49f);
 }
 
 // Product transition setup sets minimumbrightness15 for daylight, 0 for night.

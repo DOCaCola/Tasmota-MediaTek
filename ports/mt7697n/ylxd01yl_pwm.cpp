@@ -8,8 +8,18 @@ extern "C" {
 
 namespace ylxd01yl {
 namespace {
-const hal_gpio_pin_t pins[] = {HAL_GPIO_31, HAL_GPIO_32, HAL_GPIO_30};
-const hal_pwm_channel_t channels[] = {HAL_PWM_32, HAL_PWM_33, HAL_PWM_31};
+struct Output { hal_gpio_pin_t pin; hal_pwm_channel_t channel; uint32_t hz, counts; };
+const Output outputs[kChannels] = {
+  {HAL_GPIO_31, HAL_PWM_32, kFrequencyHz, kPeriodCounts},
+  {HAL_GPIO_32, HAL_PWM_33, kFrequencyHz, kPeriodCounts},
+  {HAL_GPIO_30, HAL_PWM_31, kNightFrequencyHz, kNightPeriodCounts},
+#ifdef MT7697_LAMP_CEILING4
+  // Stock group 2 at 0x10150ac4, filled from out[0..2] by 0x100c2018.
+  {HAL_GPIO_29, HAL_PWM_30, 20000, 2000},
+  {HAL_GPIO_59, HAL_PWM_38, 20000, 2000},
+  {HAL_GPIO_58, HAL_PWM_37, 20000, 2000},
+#endif
+};
 }
 
 bool Pwm::begin() {
@@ -17,16 +27,16 @@ bool Pwm::begin() {
   ready_ = false;
   if (hal_pwm_init(HAL_PWM_CLOCK_40MHZ) != HAL_PWM_STATUS_OK) return false;
   // Set zero duty on every channel before routing any of them to the pins.
-  for (unsigned i = 0; i < 3; ++i) {
+  for (unsigned i = 0; i < kChannels; ++i) {
     uint32_t total = 0;
-    if (hal_pwm_set_frequency(channels[i], kFrequencyHz, &total) != HAL_PWM_STATUS_OK ||
-        total != kPeriodCounts ||
-        hal_pwm_set_duty_cycle(channels[i], 0) != HAL_PWM_STATUS_OK) return shutdown();
+    if (hal_pwm_set_frequency(outputs[i].channel, outputs[i].hz, &total) != HAL_PWM_STATUS_OK ||
+        total != outputs[i].counts ||
+        hal_pwm_set_duty_cycle(outputs[i].channel, 0) != HAL_PWM_STATUS_OK) return shutdown();
     duties_[i] = 0;
   }
-  for (unsigned i = 0; i < 3; ++i) {
-    if (hal_pinmux_set_function(pins[i], 9) != HAL_PINMUX_STATUS_OK ||
-        hal_pwm_start(channels[i]) != HAL_PWM_STATUS_OK) return shutdown();
+  for (unsigned i = 0; i < kChannels; ++i) {
+    if (hal_pinmux_set_function(outputs[i].pin, 9) != HAL_PINMUX_STATUS_OK ||
+        hal_pwm_start(outputs[i].channel) != HAL_PWM_STATUS_OK) return shutdown();
   }
   ready_ = true;
   return true;
@@ -34,9 +44,9 @@ bool Pwm::begin() {
 
 bool Pwm::shutdown() {
   ready_ = false;
-  for (unsigned i = 0; i < 3; ++i) {
-    hal_pwm_set_duty_cycle(channels[i], 0);
-    hal_pwm_stop(channels[i]);
+  for (unsigned i = 0; i < kChannels; ++i) {
+    hal_pwm_set_duty_cycle(outputs[i].channel, 0);
+    hal_pwm_stop(outputs[i].channel);
     duties_[i] = 0;
   }
   return false;
@@ -44,14 +54,14 @@ bool Pwm::shutdown() {
 
 bool Pwm::apply(uint32_t warm, uint32_t cold, uint32_t night) {
   if (!ready_) return false;
-  const uint32_t next[] = {warm, cold, night};
+  uint32_t next[kChannels] = {warm, cold, night};
   // Reduce outputs before increasing others. This prevents an intermediate
   // sum above the requested envelope and overlap during day/night handover.
   for (unsigned phase = 0; phase < 2; ++phase) {
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < kChannels; ++i) {
       if ((phase == 0 && next[i] < duties_[i]) ||
           (phase == 1 && next[i] > duties_[i])) {
-        if (hal_pwm_set_duty_cycle(channels[i], next[i]) != HAL_PWM_STATUS_OK) {
+        if (hal_pwm_set_duty_cycle(outputs[i].channel, next[i]) != HAL_PWM_STATUS_OK) {
           return shutdown();
         }
         duties_[i] = next[i];
@@ -60,21 +70,21 @@ bool Pwm::apply(uint32_t warm, uint32_t cold, uint32_t night) {
   }
   // Stock checks running status after duty updates. Starting at zero during
   // initialization is not sufficient evidence that later outputs are active.
-  for (unsigned i = 0; i < 3; ++i) {
+  for (unsigned i = 0; i < kChannels; ++i) {
     hal_pwm_running_status_t state;
-    if (hal_pwm_get_running_status(channels[i], &state) != HAL_PWM_STATUS_OK ||
+    if (hal_pwm_get_running_status(outputs[i].channel, &state) != HAL_PWM_STATUS_OK ||
         (state == HAL_PWM_IDLE &&
-         hal_pwm_start(channels[i]) != HAL_PWM_STATUS_OK)) return shutdown();
+         hal_pwm_start(outputs[i].channel) != HAL_PWM_STATUS_OK)) return shutdown();
   }
   return true;
 }
 
 bool Pwm::status(PwmStatus& result) const {
-  for (unsigned i = 0; i < 3; ++i) {
+  for (unsigned i = 0; i < kChannels; ++i) {
     hal_pwm_running_status_t state;
-    if (hal_pwm_get_duty_cycle(channels[i], &result.duty[i]) != HAL_PWM_STATUS_OK ||
-        hal_pwm_get_frequency(channels[i], &result.frequency[i]) != HAL_PWM_STATUS_OK ||
-        hal_pwm_get_running_status(channels[i], &state) != HAL_PWM_STATUS_OK) return false;
+    if (hal_pwm_get_duty_cycle(outputs[i].channel, &result.duty[i]) != HAL_PWM_STATUS_OK ||
+        hal_pwm_get_frequency(outputs[i].channel, &result.frequency[i]) != HAL_PWM_STATUS_OK ||
+        hal_pwm_get_running_status(outputs[i].channel, &state) != HAL_PWM_STATUS_OK) return false;
     result.running[i] = state != HAL_PWM_IDLE;
   }
   return true;
@@ -88,7 +98,7 @@ bool Pwm::daylight(uint32_t warm, uint32_t cold) {
 }
 
 bool Pwm::night(uint32_t duty) {
-  if (duty > kPeriodCounts) return false;
+  if (duty > kNightPeriodCounts) return false;
   return apply(0, 0, duty);
 }
 

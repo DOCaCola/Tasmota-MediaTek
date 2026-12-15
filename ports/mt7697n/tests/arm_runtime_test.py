@@ -35,7 +35,9 @@ objects = [next(BUILD.glob("*-" + name + ".o")) for name in
 runtime = OLD / "lib/armv7e-m/fpu"
 gcc = subprocess.check_output([str(TOOLS / ("arm-none-eabi-gcc" + EXE)), *machine,
                                "-print-libgcc-file-name"], text=True).strip()
-for variant, defines in (("", []), ("-ceiling3", ["-DMT7697_LAMP_CEILING3"])):
+VARIANTS = {"": "", "-ceiling3": " (Ceiling 3 calibration)", "-ceiling4": " (Ceiling 4 calibration)"}
+for variant, defines in (("", []), ("-ceiling3", ["-DMT7697_LAMP_CEILING3"]),
+                         ("-ceiling4", ["-DMT7697_LAMP_CEILING4"])):
     obj = OUT / ("test" + variant + ".o")
     subprocess.run([cxx, *machine, "-Os", "-std=c++17", *defines, "-fno-exceptions", "-fno-rtti",
                     "-ffunction-sections", "-fdata-sections", "-nostdinc",
@@ -66,4 +68,4 @@ for variant, defines in (("", []), ("-ceiling3", ["-DMT7697_LAMP_CEILING3"])):
     result = cpu.reg_read(UC_ARM_REG_R0)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x100ffff0, "ARM instruction budget exhausted"
     assert result == 0, f"ARM runtime test case {result} failed"
-    print("ARM runtime passed" + (" (Ceiling 3 calibration)" if variant else "") + ": stock lamp vectors, varargs register/stack rewriting, formatter, SDK libc, wall clock")
+    print("ARM runtime passed" + VARIANTS[variant] + ": stock lamp vectors, varargs register/stack rewriting, formatter, SDK libc, wall clock")

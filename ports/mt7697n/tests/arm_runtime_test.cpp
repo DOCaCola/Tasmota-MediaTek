@@ -10,6 +10,8 @@
 #include "../ylxd01yl_light.h"
 #ifdef MT7697_LAMP_CEILING3
 #include "stock_ceiling3_vectors.h"
+#elif defined(MT7697_LAMP_CEILING4)
+#include "stock_ceiling4_vectors.h"
 #else
 #include "stock_light_vectors.h"
 #endif
@@ -52,7 +54,7 @@ extern "C" int run_tests() {
     if (d.warm!=p.warm || d.cold!=p.cold) return 13;
   }
   for (unsigned b=0;b<=100;++b) {
-    if (ylxd01yl::nightFraction(b/100.0f)!=b*40) return 14;
+    if (ylxd01yl::nightFraction(b/100.0f)!=b*ylxd01yl::kNightPeriodCounts/100) return 14;
   }
   // Check register-save and stack slots, including replay of rewritten args.
   if (!arguments(12, 1,2,3,4,5,6,7,8,9,10,11,12)) { return 1; }

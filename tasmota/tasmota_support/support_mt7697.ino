@@ -10,6 +10,8 @@ uint32_t ESP_getFreeHeap1024(void) { return mt7697::free_heap() / 1024; }
 String GetDeviceHardware(void) { return String("MT7697N"); }
 #ifdef MT7697_LAMP_CEILING3
 String GetDeviceHardwareRevision(void) { return String("YLXD01YL, Ceiling 3 calibration / MT7697N"); }
+#elif defined(MT7697_LAMP_CEILING4)
+String GetDeviceHardwareRevision(void) { return String("YLXD01YL, Ceiling 4 calibration / MT7697N"); }
 #else
 String GetDeviceHardwareRevision(void) { return String("YLXD01YL / MT7697N"); }
 #endif

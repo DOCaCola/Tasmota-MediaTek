@@ -54,10 +54,40 @@ tests. Like stock, 221 full-brightness Ceiling 3 targets between 4305 K and
 4577 K reach 4001-4002 combined counts (per-channel +0.49 rounding); the
 combined PWM bound of 4320 is unchanged.
 
+## Yeelight Ceiling 4 calibration
+
+`build.py --lamp ceiling4` (define `MT7697_LAMP_CEILING4`) targets Yeelight
+Ceiling 4 (`yeelink.light.ceiling4`) stock 2.0.2_0056. Its daylight converter
+(0x100eeef8), fade interpolation (0x100ee6d8), brightness scaling and
+correction are instruction-identical to the Ceiling 3; the differences are data:
+
+- daylight table at 0x10144018 (same row layout, own interior points);
+- floor 10% instead of 8% at table+0x154/+0x158. Stock uses this value three
+  times: the converter cut-off, the electrical correction (0.10 instead of
+  0.08) and the fade substitute for a zero endpoint (400 instead of 320
+  counts, combined PWM bound 4400);
+- night LED at 20 kHz with 2000 counts (stock PWM table 0x101509b8); night
+  duty is `percent × 20`, without correction, minimum brightness 0;
+- three ambient RGB outputs, GPIO29/PWM30 red, GPIO59/PWM38 green and
+  GPIO58/PWM37 blue at 20 kHz. This build configures them like stock (zero
+  duty before pinmux) and keeps them at zero; there is no ambient light
+  control yet.
+
+Unicorn execution of the unmodified 2.0.2_0056 converter matches the driver for
+all 404101 Kelvin x percent pairs, for the runtime minimum 15 and the raw
+converter. The stock fade code reproduces all 1800 inputs of
+`stock_fade_vectors.h` with an 8% floor; with the Ceiling 4 floor 479 daylight
+steps change, and `stock_ceiling4_fades.h` holds that output.
+`stock_ceiling4_vectors.h` and `stock_ceiling4_targets.h` hold the converter
+and target vectors. With the 10% floor added to both channels, stock reaches up
+to 4163 combined daylight counts (4162 K, 100%). `Status 2`/`Status 0` report
+"YLXD01YL, Ceiling 4 calibration".
+
 ## Pins and PWM
 
 GPIO31/PWM32 warm, GPIO32/PWM33 cold and GPIO30/PWM31 night use mux9, a 40 MHz
-source and 10 kHz PWM. Initialization writes zero before pinmux. Partial HAL
+source and 10 kHz PWM (Ceiling 4: night and the ambient outputs 20 kHz, see
+above). Initialization writes zero before pinmux. Partial HAL
 failure stops all outputs and disables updates until reboot. Restart turns them
 off. Hardware readback does not measure emitted light.
 

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdio>
 #include <string>
+#include "ylxd01yl_pwm.h"
 #define USE_LIGHT
 #define USE_YLXD01YL_LIGHT
 #define PROGMEM
@@ -50,17 +51,20 @@ extern "C" {
 #include "hal_pinmux.h"
 #include "hal_pwm.h"
 }
-uint32_t duties[34]={};
+uint32_t duties[39]={},hertz[39]={};
 bool fail_write=false;
 extern "C" {
 hal_pwm_status_t hal_pwm_init(hal_pwm_source_clock_t) {return HAL_PWM_STATUS_OK;}
-hal_pwm_status_t hal_pwm_set_frequency(hal_pwm_channel_t,uint32_t hz,uint32_t* n) {
-  assert(hz==10000);*n=4000;return HAL_PWM_STATUS_OK;
+hal_pwm_status_t hal_pwm_set_frequency(hal_pwm_channel_t c,uint32_t hz,uint32_t* n) {
+  assert(hz==(c==31 ? ylxd01yl::kNightFrequencyHz : c==32 || c==33 ? 10000u : 20000u));
+  hertz[c]=hz;*n=40000000u/hz;return HAL_PWM_STATUS_OK;
 }
 hal_pwm_status_t hal_pwm_set_duty_cycle(hal_pwm_channel_t c,uint32_t value) {
   if(fail_write){fail_write=false;return HAL_PWM_STATUS_ERROR;}
   duties[c]=value;
-  assert(duties[32]+duties[33]<=4320);
+  assert(value<=40000000u/hertz[c]);
+  assert(duties[32]+duties[33]<=ylxd01yl::kMaxCombinedCounts);
+  assert(!duties[30] && !duties[37] && !duties[38]);
   assert(!duties[31] || (!duties[32] && !duties[33]));
   return HAL_PWM_STATUS_OK;
 }
@@ -70,8 +74,8 @@ hal_pwm_status_t hal_pwm_stop(hal_pwm_channel_t) {return HAL_PWM_STATUS_OK;}
 hal_pwm_status_t hal_pwm_get_running_status(hal_pwm_channel_t, hal_pwm_running_status_t* s) {
   *s=HAL_PWM_BUSY;return HAL_PWM_STATUS_OK;
 }
-hal_pwm_status_t hal_pwm_get_frequency(hal_pwm_channel_t,uint32_t* hz) {
-  *hz=10000;return HAL_PWM_STATUS_OK;
+hal_pwm_status_t hal_pwm_get_frequency(hal_pwm_channel_t c,uint32_t* hz) {
+  *hz=hertz[c];return HAL_PWM_STATUS_OK;
 }
 hal_pwm_status_t hal_pwm_get_duty_cycle(hal_pwm_channel_t c,uint32_t* duty) {
   *duty=duties[c];return HAL_PWM_STATUS_OK;
@@ -102,10 +106,10 @@ int main() {
   Xlgt12(FUNC_SET_CHANNELS);
   assert(!duties[32] && !duties[33]);
   now+=500;Xlgt12(FUNC_LOOP);
-  assert(duties[31]==200);
+  assert(duties[31]==ylxd01yl::kNightPeriodCounts*5/100);
   assert(TasmotaGlobal.save_data_counter==2);
   light_state.dimmer=17;Xlgt12(FUNC_SET_CHANNELS);
-  now+=500;Xlgt12(FUNC_LOOP);assert(duties[31]==680);
+  now+=500;Xlgt12(FUNC_LOOP);assert(duties[31]==ylxd01yl::kNightPeriodCounts*17/100);
   XdrvMailbox.payload=0;CmndLampNight();
   assert(light_state.dimmer==100 && Settings->lamp_night_dimmer==17);
   Xlgt12(FUNC_SET_CHANNELS);now+=500;Xlgt12(FUNC_LOOP);
