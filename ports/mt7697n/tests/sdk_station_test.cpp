@@ -22,6 +22,7 @@ void network_trace_printf(const char*, ...) {}
 }
 extern "C" {
 const ip_addr_t zero_ip{};
+ip_addr_t dns_getserver(uint8_t numdns) { return ip_addr_t{numdns == 0 ? 0x01B2A8C0u : 0u}; }
 void init_global_connsys() { initialized=true; }
 bool wifi_ready() { return initialized; }
 int wifi_config_set_ip_mode(uint8_t mode) {
@@ -128,5 +129,6 @@ int main() {
   assert(!station_online() && ready_calls==notified+1);
   ready_result=0;assert(station_online() && ready_calls==notified+2);
   assert(station_online() && ready_calls==notified+2);
-  puts("SDK station: thread ownership, fresh leases, WPA2/AES, failure paths passed");
+  assert(station_dns_server(0)==0x01B2A8C0u && station_dns_server(1)==0 && station_dns_server(2)==0);
+  puts("SDK station: thread ownership, fresh leases, DNS servers, WPA2/AES, failure paths passed");
 }

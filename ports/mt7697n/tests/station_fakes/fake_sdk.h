@@ -14,6 +14,9 @@
 #define STA_IP_MODE_DHCP 1
 struct ip_addr_t { uint32_t addr; };
 extern const ip_addr_t zero_ip;
+#define DNS_MAX_SERVERS 2
+#define ip_addr_get_ip4_u32(ip) ((ip)->addr)
+ip_addr_t dns_getserver(uint8_t numdns);
 #define IP4_ADDR_ANY (&zero_ip)
 #define ip4_addr_isany_val(ip) ((ip).addr == 0)
 struct dhcp { unsigned state, tries; };
