@@ -47,6 +47,7 @@ With default FullTopic and Topic `ylxd01yl`:
 | `cmnd/ylxd01yl/Dimmer` | `0..100` | Active group's brightness |
 | `cmnd/ylxd01yl/CT` | `153..370` | Daylight CCT in mired |
 | `cmnd/ylxd01yl/LampNight` | `0` or `1` | Select daylight/night, retain power |
+| `cmnd/ylxd01yl/LampNightLight` | `{"state":"ON","brightness":40}`, `ON`, `OFF`, `0..100` | Night LED as its own light |
 | `cmnd/ylxd01yl/State` | empty | Read current light/network state |
 | `cmnd/ylxd01yl/LampStatus` | empty | Group dimmers and PWM diagnostics |
 | `cmnd/ylxd01yl/Backlog` | `LampNight 1; Dimmer 7; Power ON` | Ordered commands |
@@ -73,9 +74,14 @@ readback. Original broker and light settings were restored after the test.
 `USE_TASMOTA_DISCOVERY` is enabled in `tasmota_configurations_mt7697.h`; Home Assistant's
 Tasmota integration creates the light with brightness and CT. The night LED is not a
 Tasmota light channel, so with `USE_YLXD01YL_LIGHT` the discovery driver also publishes a
-retained Home Assistant MQTT switch at `homeassistant/switch/<MAC>_lampnight/config`
-(`LampNight 1/0`, state from `tele/<topic>/STATE`, device joined by MAC connection).
-`SetOption19 1` clears it together with the Tasmota discovery message.
+retained Home Assistant MQTT light (JSON schema, brightness only) at
+`homeassistant/light/<MAC>_nightlight/config`, joined to the device by its MAC connection.
+It sends `LampNightLight`: ON selects the night LED, applies the brightness if given and
+powers the white group; OFF powers it off and selects daylight again. The state is
+published retained to `stat/<topic>/NIGHTLIGHT` on every change and after rediscovery. The
+night LED has one channel, so there is no colour temperature. Discovery also clears the
+switch `homeassistant/switch/<MAC>_lampnight/config` of earlier builds. `SetOption19 1`
+clears the light together with the Tasmota discovery message.
 
 The LinkIt BSP `WiFiUDP::remotePort()` returns `sin_port` in network byte order. The NTP
 client converts it (`NativeUdpPortFromWire`) before checking for source port 123; before
