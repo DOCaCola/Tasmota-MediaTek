@@ -1803,6 +1803,9 @@ static const StockFadeVector stock_fades[] = {
   {{0,0,4000},{0,0,4000},{0,0,4000},{0,0,4000},360000,360000,1,1},
 };
 struct StockTargetVector {unsigned kelvin,percent; ylxd01yl::Duties result;};
+#ifdef MT7697_LAMP_CEILING3
+#include "stock_ceiling3_targets.h"
+#else
 static const StockTargetVector stock_targets[] = {
   {2700,0,{0,0,0}},
   {2700,1,{872,0,0}},
@@ -1901,3 +1904,4 @@ static const StockTargetVector stock_targets[] = {
   {6500,99,{0,3968,0}},
   {6500,100,{0,4000,0}},
 };
+#endif

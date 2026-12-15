@@ -50,6 +50,9 @@ def main():
                         help="Arduino ctags executable for application declarations")
     parser.add_argument("--config-override", action="store_true",
                         help="Define USE_CONFIG_OVERRIDE (tasmota/user_config_override.h, gitignored)")
+    parser.add_argument("--lamp", choices=["ylxd01yl", "ceiling3"], default="ylxd01yl",
+                        help="Daylight calibration table: YLXD01YL (stock 1.5.9_0189) or "
+                             "Yeelight Ceiling 3 (stock 2.0.2_0048)")
     parser.add_argument("--layout", choices=["sdk", "lamp"], default="sdk")
     parser.add_argument("--compiler", choices=["legacy", "gcc10", "gcc13", "gcc13-sdk-runtime"],
                         default="legacy", help="Experimental compiler/runtime selection.")
@@ -140,6 +143,8 @@ def main():
         definitions.append("MT7697_NETWORK_TRACE")
     if options.config_override:
         definitions.append("USE_CONFIG_OVERRIDE")
+    if options.lamp == "ceiling3":
+        definitions.append("MT7697_LAMP_CEILING3")
     if options.sdk_logs:
         definitions += ["MT7697_SDK_LOGS", "MTK_DEBUG_LEVEL_INFO", "MTK_DEBUG_LEVEL_WARNING"]
     flags = machine + [
@@ -306,6 +311,7 @@ def main():
         "application": options.application,
         "network_trace": options.network_trace,
         "sdk_logs": options.sdk_logs,
+        "lamp_calibration": options.lamp,
         "dependencies_probe": options.dependencies and not options.application,
         "platform_probe": options.platform and not options.application,
         "binary_bytes": binary.stat().st_size,

@@ -35,6 +35,27 @@ stock fades between pure warm and pure cold temporarily substitute 320 for zero
 endpoints. Night/day never overlap. Updates reduce duties before increasing
 other channels, preserving bounds at each HAL call.
 
+## Yeelight Ceiling 3 calibration
+
+`build.py --lamp ceiling3` (define `MT7697_LAMP_CEILING3`) selects the daylight
+table of Yeelight Ceiling 3 (`yeelink.light.ceiling3`) stock 2.0.2_0048 at
+0x10140528 instead of the YLXD01YL table. Pins, PWM setup, converter algorithm
+(0x100ec71c), minimum brightness 15 for day and 0 for night, the 8% correction
+and the 320-count fade substitute are the same as in 1.5.9_0189; only the
+interior calibration points differ (2700 K and 6500 K endpoints are equal).
+`Status 2`/`Status 0` report the hardware as "YLXD01YL, Ceiling 3 calibration".
+
+Unicorn execution of the unmodified 2.0.2 converter matches the driver for all
+404101 Kelvin (2600-6600) x percent (0-100) pairs with either table, for both the
+runtime minimum 15 and the raw converter; with the YLXD01YL table it also
+reproduces the 1.5.9 vectors in this directory. `stock_ceiling3_vectors.h` and
+`stock_ceiling3_targets.h` hold the Ceiling 3 vectors used by the host and ARM
+tests. Like stock, 221 full-brightness Ceiling 3 targets between 4305 K and
+4577 K reach 4001-4002 combined counts (per-channel +0.49 rounding); the
+combined PWM bound of 4320 is unchanged.
+
+## Pins and PWM
+
 GPIO31/PWM32 warm, GPIO32/PWM33 cold and GPIO30/PWM31 night use mux9, a 40 MHz
 source and 10 kHz PWM. Initialization writes zero before pinmux. Partial HAL
 failure stops all outputs and disables updates until reboot. Restart turns them
