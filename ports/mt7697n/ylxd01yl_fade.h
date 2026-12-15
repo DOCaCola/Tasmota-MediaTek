@@ -32,13 +32,13 @@ inline Duties transition(Duties start,Duties end,unsigned k,unsigned n,
   if (night) return {0,0,scalar(start.night,end.night,k,n,previous.night,cubic)};
   uint32_t a[]={start.warm,start.cold}, b[]={end.warm,end.cold};
   for (unsigned i=0;i<2;++i) {
-    if (!a[i] && b[i]) a[i]=320;
-    else if (a[i] && !b[i]) b[i]=320;
+    if (!a[i] && b[i]) a[i]=kFloorCounts;
+    else if (a[i] && !b[i]) b[i]=kFloorCounts;
   }
   if (!start.warm && !start.cold && end.warm && end.cold) {
-    for (unsigned i=0;i<2;++i) a[i]=scalar(a[i],b[i],n*3/7,n,320,cubic);
+    for (unsigned i=0;i<2;++i) a[i]=scalar(a[i],b[i],n*3/7,n,kFloorCounts,cubic);
   } else if (start.warm && start.cold && !end.warm && !end.cold) {
-    for (unsigned i=0;i<2;++i) b[i]=scalar(a[i],b[i],n*4/7,n,320,cubic);
+    for (unsigned i=0;i<2;++i) b[i]=scalar(a[i],b[i],n*4/7,n,kFloorCounts,cubic);
   }
   return {scalar(a[0],b[0],k,n,previous.warm,cubic),
           scalar(a[1],b[1],k,n,previous.cold,cubic),0};
