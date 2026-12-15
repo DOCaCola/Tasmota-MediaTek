@@ -24,11 +24,30 @@ struct Config {
   struct { bool pwm_ct_mode=false; } flag4;
 } config;
 Config* Settings=&config;
-struct {unsigned light_type=0,light_driver=0,save_data_counter=300; bool skip_light_fade=false;} TasmotaGlobal;
-struct {int data_len=0,payload=-1;char* command=nullptr;} XdrvMailbox;
+struct {unsigned light_type=0,light_driver=0,save_data_counter=300; bool skip_light_fade=false;
+ char mqtt_topic[16]="lamp";} TasmotaGlobal;
+struct {int data_len=0,payload=-1;char* command=nullptr;char* data=nullptr;} XdrvMailbox;
 template<class... T> void AddLog(T...) {}
-template<class... T> void Response_P(T...) {}
-template<class... T> void ResponseAppend_P(T...) {}
+std::string response;
+template<class... T> void Response_P(const char* f,T... a) {
+  char b[512];snprintf(b,sizeof(b),f,a...);response=b;
+}
+template<class... T> void ResponseAppend_P(const char* f,T... a) {
+  char b[512];snprintf(b,sizeof(b),f,a...);response+=b;
+}
+#define TOPSZ 64
+enum {STAT=1,POWER_OFF=0,POWER_ON=1,SRC_LIGHT=7};
+bool mqtt_connected=false;
+bool MqttIsConnected() {return mqtt_connected;}
+void GetTopic_P(char* t,unsigned,const char* topic,const char* subtopic) {
+  snprintf(t,TOPSZ,"stat/%s/%s",topic,subtopic);
+}
+std::string published_topic,published;
+unsigned publishes=0;
+void MqttPublish(const char* t,bool retained) {
+  assert(retained);published_topic=t;published=response;++publishes;
+}
+void ExecuteCommandPower(unsigned device,unsigned state,unsigned source);
 unsigned state_publishes=0;
 void MqttPublishTeleState() { ++state_publishes; }
 template<class... T> void WSContentSend_P(T...) {}
@@ -53,6 +72,12 @@ struct {unsigned ct=250,dimmer=100,rgb_dimmer=100; uint8_t r=255,g=128,b=0;
  void getRGB(uint8_t* rr,uint8_t* gg,uint8_t* bb){*rr=r;*gg=g;*bb=b;}} light_state;
 struct {void changeCTB(unsigned,unsigned){}
  void changeDimmer(unsigned d,unsigned mode=0){if(mode==1) light_state.rgb_dimmer=d; else light_state.dimmer=d;}} light_controller;
+void ExecuteCommandPower(unsigned device,unsigned state,unsigned source) {
+  assert(source==SRC_LIGHT && device>=1 && device<=2);
+  const unsigned bit=1u<<(device-1);
+  Light.power=state==POWER_ON ? (Light.power|bit) : (Light.power&~bit);
+  Light.update=true;
+}
 std::string webarg,webcommand;
 void WebGetArg(const char*,char* value,unsigned size) {snprintf(value,size,"%s",webarg.c_str());}
 void ExecuteWebCommand(char* command) {webcommand=command;}
@@ -175,6 +200,43 @@ int main() {
     CmndLampStatus();
   }
 #endif
+  {
+    // Night LED as its own light: LampNightLight with the Home Assistant JSON schema.
+    auto cmnd=[](const char* text){
+      static char buffer[64];snprintf(buffer,sizeof(buffer),"%s",text);
+      XdrvMailbox.data=buffer;XdrvMailbox.data_len=strlen(buffer);XdrvMailbox.payload=atoi(buffer);
+      CmndLampNightLight();Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
+    };
+    mqtt_connected=true;Xlgt12(FUNC_LOOP);
+    assert(published_topic=="stat/lamp/NIGHTLIGHT" && published.find("\"OFF\"")!=std::string::npos);
+    const unsigned before=publishes;
+    Xlgt12(FUNC_LOOP);assert(publishes==before);                 // unchanged: no publish
+    Light.power=0;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
+    cmnd("{\"state\":\"ON\",\"brightness\":40}");              // from off: night LED on at 40%
+    assert(Settings->lamp_night==1 && (Light.power&kWhite) && YlxdWhiteDimmer()==40);
+    assert(duties[31]==40*ylxd01yl::kNightPeriodCounts/100 && !duties[32] && !duties[33]);
+    assert(published=="{\"state\":\"ON\",\"brightness\":40}");
+    cmnd("{\"state\":\"ON\",\"brightness\":7}");
+    assert(duties[31]==7*ylxd01yl::kNightPeriodCounts/100 && published.find(":7}")!=std::string::npos);
+    cmnd("{\"state\":\"OFF\"}");                                 // off: dark, daylight selected
+    assert(!Settings->lamp_night && !(Light.power&kWhite) && !duties[31] && !duties[32] && !duties[33]);
+    assert(Settings->lamp_night_dimmer==7 && published=="{\"state\":\"OFF\",\"brightness\":7}");
+    cmnd("{\"state\":\"ON\"}");                                  // on keeps the last brightness
+    assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==7 && duties[31]);
+    XdrvMailbox.payload=0;XdrvMailbox.data_len=1;CmndLampNight();  // web button "Daylight"
+    Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
+    assert(!duties[31] && (duties[32]||duties[33]) && published.find("OFF")!=std::string::npos);
+    cmnd("{\"state\":\"ON\",\"brightness\":100}");             // from daylight
+    assert(duties[31]==ylxd01yl::kNightPeriodCounts && !duties[32] && !duties[33]);
+    cmnd("OFF");assert(!duties[31] && !Settings->lamp_night && !(Light.power&kWhite));
+    cmnd("{\"state\":\"OFF\"}");assert(!Settings->lamp_night);  // off again: nothing changes
+    cmnd("25");assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==25 && duties[31]);
+    cmnd("0");assert(!Settings->lamp_night && !duties[31]);
+    YlxdNightLightRefresh();const unsigned again=publishes;Xlgt12(FUNC_LOOP);
+    assert(publishes==again+1);                                    // rediscovery republishes
+    Light.power=kAllOn;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
+    mqtt_connected=false;
+  }
   Xlgt12(FUNC_ABOUT_TO_RESTART);assert(!duties[32]);
   assert(!duties[30] && !duties[37] && !duties[38]);
   fail_write=true;Xlgt12(FUNC_SET_CHANNELS);

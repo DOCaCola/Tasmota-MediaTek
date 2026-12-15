@@ -245,23 +245,29 @@ void TasDiscoverMessage(void) {
 
 void TasDiscoverLampNight(void) {
   char stopic[TOPSZ];
+  // Earlier builds announced the night LED as a switch: remove that entity.
+  ResponseClear();
+  snprintf_P(stopic, sizeof(stopic), PSTR("homeassistant/switch/%s_lampnight/config"), NetworkUniqueId().c_str());
+  MqttPublish(stopic, true);
+
   ResponseClear();
   if (!Settings->flag.hass_discovery) {                        // SetOption19 0: announce
     char cmnd_topic[TOPSZ];
     char state_topic[TOPSZ];
     char lwt_topic[TOPSZ];
-    GetTopic_P(cmnd_topic, CMND, TasmotaGlobal.mqtt_topic, PSTR("LampNight"));
-    GetTopic_P(state_topic, TELE, TasmotaGlobal.mqtt_topic, PSTR(D_RSLT_STATE));
+    GetTopic_P(cmnd_topic, CMND, TasmotaGlobal.mqtt_topic, PSTR("LampNightLight"));
+    GetTopic_P(state_topic, STAT, TasmotaGlobal.mqtt_topic, PSTR("NIGHTLIGHT"));
     GetTopic_P(lwt_topic, TELE, TasmotaGlobal.mqtt_topic, S_LWT);
-    Response_P(PSTR("{\"name\":\"Nachtlicht\",\"uniq_id\":\"%s_lampnight\",\"ic\":\"mdi:weather-night\","
-                    "\"cmd_t\":\"%s\",\"pl_on\":\"1\",\"pl_off\":\"0\","
-                    "\"stat_t\":\"%s\",\"val_tpl\":\"{{value_json.LampNight}}\",\"stat_on\":\"1\",\"stat_off\":\"0\","
+    Response_P(PSTR("{\"name\":\"Nachtlicht\",\"uniq_id\":\"%s_nightlight\",\"ic\":\"mdi:weather-night\","
+                    "\"schema\":\"json\",\"cmd_t\":\"%s\",\"stat_t\":\"%s\","
+                    "\"brightness\":true,\"bri_scl\":100,\"sup_clrm\":[\"brightness\"],"
                     "\"avty_t\":\"%s\",\"pl_avail\":\"" MQTT_LWT_ONLINE "\",\"pl_not_avail\":\"" MQTT_LWT_OFFLINE "\","
                     "\"dev\":{\"cns\":[[\"mac\",\"%s\"]]}}"),
                     NetworkUniqueId().c_str(), cmnd_topic, state_topic, lwt_topic, NetworkMacAddress().c_str());
   }
-  snprintf_P(stopic, sizeof(stopic), PSTR("homeassistant/switch/%s_lampnight/config"), NetworkUniqueId().c_str());
+  snprintf_P(stopic, sizeof(stopic), PSTR("homeassistant/light/%s_nightlight/config"), NetworkUniqueId().c_str());
   MqttPublish(stopic, true);
+  YlxdNightLightRefresh();                                     // publish the state again
 }
 #endif  // USE_YLXD01YL_LIGHT
 

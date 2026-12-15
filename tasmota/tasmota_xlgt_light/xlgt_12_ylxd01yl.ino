@@ -20,10 +20,10 @@ struct {
   uint8_t night=0xff;
 } YlxdRequest;
 constexpr uint32_t kYlxdWhitePower = 2, kYlxdAmbientPower = 1;
-constexpr uint32_t kYlxdWhiteDimmer = 2;
+constexpr uint32_t kYlxdWhiteDimmer = 2, kYlxdWhiteDevice = 2;
 #else
 constexpr uint32_t kYlxdWhitePower = 0xff, kYlxdAmbientPower = 0;
-constexpr uint32_t kYlxdWhiteDimmer = 0;
+constexpr uint32_t kYlxdWhiteDimmer = 0, kYlxdWhiteDevice = 1;
 #endif
 uint8_t YlxdWhiteDimmer(void) { return light_state.getDimmer(kYlxdWhiteDimmer); }
 bool YlxdWhitePower(void) { return Light.power & kYlxdWhitePower; }
@@ -44,19 +44,79 @@ bool YlxdApply(void) {
   return ok;
 }
 
+// Select daylight or the night LED for the white group. Keeps power unchanged and restores
+// that group's dimmer.
+void YlxdSelectNight(uint32_t night) {
+  if (Settings->lamp_night == night) return;
+  if (Settings->lamp_night) Settings->lamp_night_dimmer=YlxdWhiteDimmer();
+  else Settings->lamp_day_dimmer=YlxdWhiteDimmer();
+  Settings->lamp_night = night;
+  light_controller.changeDimmer(Settings->lamp_night ?
+      Settings->lamp_night_dimmer : Settings->lamp_day_dimmer, kYlxdWhiteDimmer);
+  Light.update=true;
+  if (Settings->save_data) TasmotaGlobal.save_data_counter = 2;
+  if (Settings->flag3.hass_tele_on_power) MqttPublishTeleState();
+}
+
+// Night LED as its own light (Home Assistant JSON schema): on = night selected and the
+// white group powered. State goes retained to stat/<topic>/NIGHTLIGHT on every change.
+struct { int16_t state=-1, brightness=-1; } YlxdNightPublished;
+void YlxdNightLightRefresh(void) { YlxdNightPublished.state = -1; }
+bool YlxdNightLightOn(void) { return Settings->lamp_night && YlxdWhitePower(); }
+uint8_t YlxdNightLightBrightness(void) {
+  return Settings->lamp_night ? YlxdWhiteDimmer() : Settings->lamp_night_dimmer;
+}
+void YlxdNightLightResponse(void) {
+  Response_P(PSTR("{\"state\":\"%s\",\"brightness\":%u}"),
+             YlxdNightLightOn() ? "ON" : "OFF", YlxdNightLightBrightness());
+}
+void YlxdNightLightPublish(void) {
+  const int16_t state = YlxdNightLightOn(), brightness = YlxdNightLightBrightness();
+  if (!MqttIsConnected() ||
+      (state == YlxdNightPublished.state && brightness == YlxdNightPublished.brightness)) return;
+  YlxdNightPublished.state = state;
+  YlxdNightPublished.brightness = brightness;
+  char topic[TOPSZ];
+  GetTopic_P(topic, STAT, TasmotaGlobal.mqtt_topic, PSTR("NIGHTLIGHT"));
+  YlxdNightLightResponse();
+  MqttPublish(topic, true);
+}
+
+// LampNightLight {"state":"ON","brightness":40} | {"state":"OFF"} | ON | OFF | 1..100
+// ON selects the night LED (with brightness 1..100 if given) and powers the white group;
+// OFF switches it off and selects daylight again, so the main light starts as daylight.
+void CmndLampNightLight(void) {
+  if (XdrvMailbox.data_len) {
+    const char* data = XdrvMailbox.data;
+    int brightness = -1;
+    bool on = true;
+    if (const char* b = strstr(data, "brightness")) {
+      b = strchr(b, ':');
+      if (b) brightness = atoi(b + 1);
+    } else if (data[0] >= '0' && data[0] <= '9') {
+      brightness = atoi(data);
+      on = brightness > 0;
+      if (!on) brightness = -1;
+    }
+    if (strstr(data, "OFF") || strstr(data, "off")) on = false;
+    if (on) {
+      YlxdSelectNight(1);
+      if (brightness >= 1 && brightness <= 100) {
+        light_controller.changeDimmer(brightness, kYlxdWhiteDimmer);
+        Settings->lamp_night_dimmer = brightness;
+        Light.update = true;
+      }
+      if (!YlxdWhitePower()) ExecuteCommandPower(kYlxdWhiteDevice, POWER_ON, SRC_LIGHT);
+    } else if (Settings->lamp_night) {
+      if (YlxdWhitePower()) ExecuteCommandPower(kYlxdWhiteDevice, POWER_OFF, SRC_LIGHT);
+      YlxdSelectNight(0);
+    }
+  }
+  YlxdNightLightResponse();
+}
 void CmndLampNight(void) {
   if (XdrvMailbox.data_len && XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= 1) {
-    if (Settings->lamp_night != XdrvMailbox.payload) {
-      if (Settings->lamp_night) Settings->lamp_night_dimmer=YlxdWhiteDimmer();
-      else Settings->lamp_day_dimmer=YlxdWhiteDimmer();
-      Settings->lamp_night = XdrvMailbox.payload;
-      // Group selection keeps power unchanged and restores that group's dimmer.
-      light_controller.changeDimmer(Settings->lamp_night ?
-          Settings->lamp_night_dimmer : Settings->lamp_day_dimmer, kYlxdWhiteDimmer);
-      Light.update=true;
-      if (Settings->save_data) TasmotaGlobal.save_data_counter = 2;
-      if (Settings->flag3.hass_tele_on_power) MqttPublishTeleState();
-    }
+    YlxdSelectNight(XdrvMailbox.payload);
   }
   Response_P(PSTR("{\"LampNight\":%d,\"LampReady\":%s}"),
              Settings->lamp_night, YlxdReady ? "true" : "false");
@@ -85,8 +145,8 @@ void CmndLampStatus(void) {
 #endif
   ResponseAppend_P(PSTR("}}"));
 }
-const char kYlxdCommands[] PROGMEM = "Lamp|Night|Status";
-void (* const YlxdCommands[])(void) PROGMEM = { &CmndLampNight, &CmndLampStatus };
+const char kYlxdCommands[] PROGMEM = "Lamp|Night|Status|NightLight";
+void (* const YlxdCommands[])(void) PROGMEM = { &CmndLampNight, &CmndLampStatus, &CmndLampNightLight };
 
 bool Xlgt12(uint32_t function) {
   switch (function) {
@@ -199,6 +259,7 @@ bool Xlgt12(uint32_t function) {
       Light.fade_running=Light.fade_running || YlxdAmbientFade.active();
 #endif
       if (changed) YlxdApply();
+      YlxdNightLightPublish();
       return true;
     }
     case FUNC_COMMAND:
