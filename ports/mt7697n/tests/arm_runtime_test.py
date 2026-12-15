@@ -4,6 +4,7 @@ Requires unicorn==2.1.4 and pyelftools==0.32. Build --application first.
 This checks CPU/runtime behavior, not MediaTek peripherals or radio firmware.
 """
 from pathlib import Path
+import os
 import subprocess
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
@@ -16,8 +17,9 @@ OLD = VENDOR / "toolchain/gcc-arm-none-eabi-4.8.3-2014q1/arm-none-eabi"
 BUILD = PORT / "build/tasmota-gcc13-sdk-runtime"
 OUT = PORT / "build/arm-tests"
 OUT.mkdir(parents=True, exist_ok=True)
+EXE = ".exe" if os.name == "nt" else ""
 machine = ["-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"]
-cxx = str(TOOLS / "arm-none-eabi-g++.exe")
+cxx = str(TOOLS / ("arm-none-eabi-g++" + EXE))
 obj = OUT / "test.o"
 subprocess.run([cxx, *machine, "-Os", "-std=c++17", "-fno-exceptions", "-fno-rtti",
                 "-ffunction-sections", "-fdata-sections", "-nostdinc",
@@ -39,7 +41,7 @@ SECTIONS {
 objects = [next(BUILD.glob("*-" + name + ".o")) for name in
            ("ext_printf.cpp", "dtostrf.c", "wall_clock.cpp")]
 runtime = OLD / "lib/armv7e-m/fpu"
-gcc = subprocess.check_output([str(TOOLS / "arm-none-eabi-gcc.exe"), *machine,
+gcc = subprocess.check_output([str(TOOLS / ("arm-none-eabi-gcc" + EXE)), *machine,
                                "-print-libgcc-file-name"], text=True).strip()
 elf = OUT / "runtime.elf"
 subprocess.run([cxx, *machine, "-nostdlib", "-Wl,--gc-sections", "-Wl,-u,_printf_float",
