@@ -14,6 +14,7 @@ extern "C" {
 #include <lwip/dhcp.h>
 #include <lwip/tcpip.h>
 #include <lwip/sys.h>
+#include <lwip/dns.h>
 }
 
 namespace mt7697 {
@@ -163,6 +164,11 @@ bool station_online() {
     ip_ready_notified = true;
   }
   return true;
+}
+uint32_t station_dns_server(uint8_t index) {
+  if (index >= DNS_MAX_SERVERS) return 0;
+  const ip_addr_t server = dns_getserver(index);
+  return ip_addr_get_ip4_u32(&server);
 }
 bool SdkNetworkDriver::start(const char* ssid, const char* password) {
   return station_start(ssid, password);

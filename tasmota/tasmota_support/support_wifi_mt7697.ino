@@ -5,6 +5,7 @@
 #ifdef TASMOTA_PLATFORM_MT7697N
 #include <platform/network.h>
 #include <utility/wl_definitions.h>
+#include <platform/sdk_network.h>
 
 void WifiSetState(uint8_t state) {
   if (state == TasmotaGlobal.global_state.wifi_down) {
@@ -86,6 +87,13 @@ void WifiCheckIp(void) {
   }
 #endif
   const bool online = mt7697::station().state() == mt7697::NetworkState::Online;
+  if (online && Wifi.status != WL_CONNECTED) {
+    // Mirror the DHCP lease like the ESP core does, for Status 5 and the info page.
+    Settings->ipv4_address[1] = (uint32_t)WiFi.gatewayIP();
+    Settings->ipv4_address[2] = (uint32_t)WiFi.subnetMask();
+    Settings->ipv4_address[3] = mt7697::station_dns_server(0);
+    Settings->ipv4_address[4] = mt7697::station_dns_server(1);
+  }
   Wifi.status = online ? WL_CONNECTED : WL_DISCONNECTED;
   WifiSetState(online ? 1 : 0);
 }
