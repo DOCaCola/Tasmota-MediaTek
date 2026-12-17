@@ -308,7 +308,7 @@ int main() {
   {
     // LampPowerOnMode: daylight after a power cut unless the last group is wanted.
     XdrvMailbox.data_len=0;CmndLampPowerOnMode();assert(response=="{\"LampPowerOnMode\":0}");
-    XdrvMailbox.data_len=1;XdrvMailbox.payload=2;CmndLampPowerOnMode();
+    XdrvMailbox.data_len=1;XdrvMailbox.payload=3;CmndLampPowerOnMode();
     assert(!Settings->lamp_power_on_mode);                            // out of range: unchanged
     auto boot=[&](uint32_t reason){
       reset_reason=reason;Xlgt12(FUNC_MODULE_INIT);Xlgt12(FUNC_PRE_INIT);
@@ -323,6 +323,15 @@ int main() {
     XdrvMailbox.payload=1;CmndLampPowerOnMode();assert(Settings->lamp_power_on_mode==1);
     CmndLampNight();boot(REASON_DEFAULT_RST);                         // mode 1: keep night
     assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==night_dimmer);
+    XdrvMailbox.payload=2;CmndLampPowerOnMode();assert(Settings->lamp_power_on_mode==2);
+    XdrvMailbox.payload=0;CmndLampNight();                            // daylight selected last
+    boot(REASON_SOFTWARE);                                            // restart: keep daylight
+    assert(!Settings->lamp_night && YlxdWhiteDimmer()==day_dimmer);
+    boot(REASON_DEFAULT_RST);                                         // mode 2: night LED
+    assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==night_dimmer);
+    assert(Settings->lamp_day_dimmer==day_dimmer);
+    Settings->lamp_power_on_mode=9;boot(REASON_SOFTWARE);             // stale value: reset to 0
+    assert(!Settings->lamp_power_on_mode);
     XdrvMailbox.payload=0;CmndLampPowerOnMode();CmndLampNight();
     Light.power=kAllOn;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
   }

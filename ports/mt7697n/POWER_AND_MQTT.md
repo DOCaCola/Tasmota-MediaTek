@@ -49,7 +49,7 @@ With default FullTopic and Topic `ylxd01yl`:
 | `cmnd/ylxd01yl/LampNight` | `0` or `1` | Select daylight/night, retain power |
 | `cmnd/ylxd01yl/LampNightLight` | `{"state":"ON","brightness":40}`, `ON`, `OFF`, `0..100` | Night LED as its own light |
 | `cmnd/ylxd01yl/LampDayLight` | `{"state":"ON","brightness":40,"color_temp":4000}`, `ON`, `OFF`, `0..100` | Main LEDs as their own light (Kelvin) |
-| `cmnd/ylxd01yl/LampPowerOnMode` | `0` or `1` | After a power cut: daylight (0) or last group (1) |
+| `cmnd/ylxd01yl/LampPowerOnMode` | `0`, `1` or `2` | After a power cut: daylight (0), last group (1) or night LED (2) |
 | `cmnd/ylxd01yl/State` | empty | Read current light/network state |
 | `cmnd/ylxd01yl/LampStatus` | empty | Group dimmers and PWM diagnostics |
 | `cmnd/ylxd01yl/Backlog` | `LampNight 1; Dimmer 7; Power ON` | Ordered commands |

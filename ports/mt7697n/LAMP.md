@@ -21,7 +21,7 @@ calibrated PWM targets and ordinary setting-transition algorithm.
   `stat/<topic>/DAYLIGHT`; discovery announces it as a CCT light (2700–6500 K).
 - `LampPowerOnMode 0` (default, schema 4) starts the white group as daylight
   after a power cut, for example from a wall switch or relay; `1` keeps the
-  group used last. Software restarts and OTA always keep the last group.
+  group used last; `2` starts as the night LED. Software restarts and OTA always keep the last group.
 - `Fade 0` applies targets immediately. `Fade 1` uses calibrated duty-space
   transitions. `Speed` sets duration to speed * 500 ms; scheduler interval 10 ms.
   New settings replace the current transition from its last emitted PWM duty.

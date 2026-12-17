@@ -209,9 +209,10 @@ void CmndLampNight(void) {
 
 // LampPowerOnMode 0: the white group starts as daylight after a power cut (default).
 // LampPowerOnMode 1: it starts with the group used last (daylight or night LED).
+// LampPowerOnMode 2: it starts as the night LED.
 // Software restarts and OTA always keep the last group.
 void CmndLampPowerOnMode(void) {
-  if (XdrvMailbox.data_len && XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= 1) {
+  if (XdrvMailbox.data_len && XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= 2) {
     Settings->lamp_power_on_mode = XdrvMailbox.payload;
     if (Settings->save_data) TasmotaGlobal.save_data_counter = 2;
   }
@@ -244,7 +245,7 @@ void CmndLampStatus(void) {
 const char kYlxdCommands[] PROGMEM = "Lamp|Night|Status|NightLight|DayLight|PowerOnMode";
 void (* const YlxdCommands[])(void) PROGMEM = { &CmndLampNight, &CmndLampStatus, &CmndLampNightLight,
                                                 &CmndLampDayLight, &CmndLampPowerOnMode };
-bool YlxdPowerOnDaylight = false;
+int8_t YlxdPowerOnGroup = -1;  // group to select in FUNC_PRE_INIT, -1 none
 
 bool Xlgt12(uint32_t function) {
   switch (function) {
@@ -290,10 +291,14 @@ bool Xlgt12(uint32_t function) {
       }
       Settings->light_correction=0;
       Settings->lamp_night = Settings->lamp_night == 1;
-      if (Settings->lamp_power_on_mode > 1) Settings->lamp_power_on_mode = 0;
-      // After a power cut (wall switch, relay) start as daylight unless LampPowerOnMode 1.
-      // The group is switched in FUNC_PRE_INIT, once the light state holds the dimmers.
-      YlxdPowerOnDaylight = !Settings->lamp_power_on_mode && ResetReason() == REASON_DEFAULT_RST;
+      if (Settings->lamp_power_on_mode > 2) Settings->lamp_power_on_mode = 0;
+      // After a power cut (wall switch, relay) start as daylight (LampPowerOnMode 0) or the
+      // night LED (2); 1 keeps the last group. The group is switched in FUNC_PRE_INIT, once
+      // the light state holds the dimmers.
+      YlxdPowerOnGroup = -1;
+      if (ResetReason() == REASON_DEFAULT_RST && Settings->lamp_power_on_mode != 1) {
+        YlxdPowerOnGroup = Settings->lamp_power_on_mode == 2 ? 1 : 0;
+      }
       Settings->flag3.pwm_multi_channels = false;
       Settings->flag4.pwm_ct_mode = false;
 #ifdef MT7697_LAMP_CEILING4
@@ -311,8 +316,8 @@ bool Xlgt12(uint32_t function) {
     case FUNC_PRE_INIT:
       setCTRange(ylxd01yl::kColdMired,ylxd01yl::kWarmMired);
       light_controller.changeCTB(light_state.getCT(),light_state.getBriCT());
-      if (YlxdPowerOnDaylight) YlxdSwitchGroup(0, false);
-      YlxdPowerOnDaylight = false;
+      if (YlxdPowerOnGroup >= 0) YlxdSwitchGroup(YlxdPowerOnGroup, false);
+      YlxdPowerOnGroup = -1;
       return true;
     case FUNC_SET_CHANNELS: {
       const unsigned dimmer=YlxdWhiteDimmer();
