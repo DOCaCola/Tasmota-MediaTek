@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdio>
 #include <string>
+#include <map>
 #include "ylxd01yl_pwm.h"
 #define USE_LIGHT
 #define USE_YLXD01YL_LIGHT
@@ -16,6 +17,7 @@ enum {LOG_LEVEL_INFO,LOG_LEVEL_ERROR,LT_CW=10,LT_RGBWC=13,P_RGB_REMAP=0,LS_POWER
 struct Config {
   uint8_t lamp_config_version=0,lamp_night=0,light_dimmer=100,poweronstate=3;
   uint8_t light_correction=1,light_fade=0,lamp_day_dimmer=0,lamp_night_dimmer=0,light_scheme=0;
+  uint8_t lamp_power_on_mode=7;  // stale reserved byte: migration must reset it
   unsigned save_data=300;
   unsigned power=1;
   uint8_t light_color[5]={255,255,255,255,255};
@@ -44,8 +46,9 @@ void GetTopic_P(char* t,unsigned,const char* topic,const char* subtopic) {
 }
 std::string published_topic,published;
 unsigned publishes=0;
+std::map<std::string,std::string> last;   // last retained payload per topic
 void MqttPublish(const char* t,bool retained) {
-  assert(retained);published_topic=t;published=response;++publishes;
+  assert(retained);published_topic=t;published=response;last[t]=response;++publishes;
 }
 void ExecuteCommandPower(unsigned device,unsigned state,unsigned source);
 unsigned state_publishes=0;
@@ -56,6 +59,9 @@ unsigned ct_min,ct_max;
 void setCTRange(unsigned a,unsigned b) {ct_min=a;ct_max=b;}
 static uint32_t now;
 uint32_t millis() {return now;}
+constexpr uint32_t REASON_DEFAULT_RST=1, REASON_SOFTWARE=2;
+uint32_t reset_reason=REASON_SOFTWARE;
+uint32_t ResetReason() {return reset_reason;}
 #ifdef MT7697_LAMP_CEILING4
 constexpr unsigned kAllOn=3, kWhite=2, kAmbient=1;   // split light: Power1 RGB, Power2 white
 #else
@@ -70,6 +76,7 @@ struct {unsigned ct=250,dimmer=100,rgb_dimmer=100; uint8_t r=255,g=128,b=0;
  // Linked (mode 0) and white (mode 2) share one dimmer here; mode 1 is the split RGB dimmer.
  unsigned getDimmer(unsigned mode=0){return mode==1?rgb_dimmer:dimmer;}
  void getRGB(uint8_t* rr,uint8_t* gg,uint8_t* bb){*rr=r;*gg=g;*bb=b;}} light_state;
+void LightSetColorTemp(unsigned ct) {light_state.ct=ct;}
 struct {void changeCTB(unsigned,unsigned){}
  void changeDimmer(unsigned d,unsigned mode=0){if(mode==1) light_state.rgb_dimmer=d; else light_state.dimmer=d;}} light_controller;
 void ExecuteCommandPower(unsigned device,unsigned state,unsigned source) {
@@ -128,7 +135,8 @@ int main() {
   assert(TasmotaGlobal.light_type==LT_CW && YlxdReady);
   assert(!Settings->power && !Settings->poweronstate && Settings->light_dimmer==10);
 #endif
-  assert(Settings->lamp_config_version==3 && !Settings->light_correction);
+  assert(Settings->lamp_config_version==4 && !Settings->light_correction);
+  assert(!Settings->lamp_power_on_mode);
   assert(Settings->lamp_day_dimmer==10 && Settings->lamp_night_dimmer==5);
   assert(Xlgt12(FUNC_PRE_INIT) && ct_min==153 && ct_max==370);
   light_state.ct=153;
@@ -208,24 +216,24 @@ int main() {
       CmndLampNightLight();Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
     };
     mqtt_connected=true;Xlgt12(FUNC_LOOP);
-    assert(published_topic=="stat/lamp/NIGHTLIGHT" && published.find("\"OFF\"")!=std::string::npos);
+    assert(last["stat/lamp/NIGHTLIGHT"].find("\"OFF\"")!=std::string::npos);
     const unsigned before=publishes;
     Xlgt12(FUNC_LOOP);assert(publishes==before);                 // unchanged: no publish
     Light.power=0;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
     cmnd("{\"state\":\"ON\",\"brightness\":40}");              // from off: night LED on at 40%
     assert(Settings->lamp_night==1 && (Light.power&kWhite) && YlxdWhiteDimmer()==40);
     assert(duties[31]==40*ylxd01yl::kNightPeriodCounts/100 && !duties[32] && !duties[33]);
-    assert(published=="{\"state\":\"ON\",\"brightness\":40}");
+    assert(last["stat/lamp/NIGHTLIGHT"]=="{\"state\":\"ON\",\"brightness\":40}");
     cmnd("{\"state\":\"ON\",\"brightness\":7}");
-    assert(duties[31]==7*ylxd01yl::kNightPeriodCounts/100 && published.find(":7}")!=std::string::npos);
+    assert(duties[31]==7*ylxd01yl::kNightPeriodCounts/100 && last["stat/lamp/NIGHTLIGHT"].find(":7}")!=std::string::npos);
     cmnd("{\"state\":\"OFF\"}");                                 // off: dark, daylight selected
     assert(!Settings->lamp_night && !(Light.power&kWhite) && !duties[31] && !duties[32] && !duties[33]);
-    assert(Settings->lamp_night_dimmer==7 && published=="{\"state\":\"OFF\",\"brightness\":7}");
+    assert(Settings->lamp_night_dimmer==7 && last["stat/lamp/NIGHTLIGHT"]=="{\"state\":\"OFF\",\"brightness\":7}");
     cmnd("{\"state\":\"ON\"}");                                  // on keeps the last brightness
     assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==7 && duties[31]);
     XdrvMailbox.payload=0;XdrvMailbox.data_len=1;CmndLampNight();  // web button "Daylight"
     Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
-    assert(!duties[31] && (duties[32]||duties[33]) && published.find("OFF")!=std::string::npos);
+    assert(!duties[31] && (duties[32]||duties[33]) && last["stat/lamp/NIGHTLIGHT"].find("OFF")!=std::string::npos);
     cmnd("{\"state\":\"ON\",\"brightness\":100}");             // from daylight
     assert(duties[31]==ylxd01yl::kNightPeriodCounts && !duties[32] && !duties[33]);
     cmnd("OFF");assert(!duties[31] && !Settings->lamp_night && !(Light.power&kWhite));
@@ -236,6 +244,87 @@ int main() {
     assert(publishes==again+1);                                    // rediscovery republishes
     Light.power=kAllOn;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
     mqtt_connected=false;
+  }
+  {
+    // Main LEDs as their own light: LampDayLight, never on together with the night LED.
+    std::string day,night;
+    auto loop=[&](){
+      Xlgt12(FUNC_SET_CHANNELS);now+=600;published.clear();Xlgt12(FUNC_LOOP);
+    };
+    auto send=[&](void (*command)(),const char* text){
+      static char buffer[96];snprintf(buffer,sizeof(buffer),"%s",text);
+      XdrvMailbox.data=buffer;XdrvMailbox.data_len=strlen(buffer);XdrvMailbox.payload=atoi(buffer);
+      command();loop();
+    };
+    auto states=[&](){
+      published_topic.clear();YlxdDayLightRefresh();YlxdNightLightRefresh();
+      response.clear();CmndLampStatus();
+      Xlgt12(FUNC_LOOP);        // publishes NIGHTLIGHT first, then DAYLIGHT
+      assert(published_topic=="stat/lamp/DAYLIGHT");day=published;
+      YlxdNightLightResponse();night=response;
+    };
+    mqtt_connected=true;
+    Light.power=kAllOn;XdrvMailbox.payload=0;XdrvMailbox.data_len=1;CmndLampNight();loop();
+    states();
+    assert(day.find("\"state\":\"ON\"")!=std::string::npos && night.find("\"OFF\"")!=std::string::npos);
+    assert(day.find("\"color_mode\":\"color_temp\"")!=std::string::npos);
+    send(CmndLampNightLight,"{\"state\":\"ON\",\"brightness\":12}");  // night: main light off
+    states();
+    assert(day.find("\"state\":\"OFF\"")!=std::string::npos && night.find("\"ON\"")!=std::string::npos);
+    assert(duties[31] && !duties[32] && !duties[33]);
+    send(CmndLampDayLight,"{\"state\":\"OFF\"}");      // main light off while night: no change
+    assert(Settings->lamp_night==1 && (Light.power&kWhite) && duties[31]);
+    send(CmndLampDayLight,"{\"state\":\"ON\"}");       // leaves night, restores day dimmer
+    assert(!Settings->lamp_night && (Light.power&kWhite) && !duties[31] && (duties[32]||duties[33]));
+    assert(Settings->lamp_night_dimmer==12 && YlxdWhiteDimmer()==Settings->lamp_day_dimmer);
+    states();
+    assert(day.find("\"state\":\"ON\"")!=std::string::npos && night.find("\"OFF\"")!=std::string::npos);
+    send(CmndLampDayLight,"{\"state\":\"ON\",\"brightness\":60,\"color_temp\":2700}");
+    assert(YlxdWhiteDimmer()==60 && Settings->lamp_day_dimmer==60 && light_state.ct==370);
+    assert(duties[32] && !duties[33]);                                  // warm only
+    send(CmndLampDayLight,"{\"state\":\"ON\",\"color_temp\":6500}");
+    assert(light_state.ct==153 && !duties[32] && duties[33] && YlxdWhiteDimmer()==60);
+    send(CmndLampDayLight,"{\"color_temp\":4000,\"state\":\"ON\"}");
+    assert(light_state.ct==250);
+    states();
+    assert(day=="{\"state\":\"ON\",\"brightness\":60,\"color_mode\":\"color_temp\",\"color_temp\":4000}");
+    send(CmndLampDayLight,"{\"state\":\"OFF\"}");      // daylight: switches the group off
+    assert(!(Light.power&kWhite) && !Settings->lamp_night && !duties[32] && !duties[33]);
+    states();
+    assert(day.find("\"OFF\",\"brightness\":60")!=std::string::npos);
+    send(CmndLampDayLight,"ON");assert((Light.power&kWhite) && YlxdWhiteDimmer()==60);
+    send(CmndLampDayLight,"35");assert(YlxdWhiteDimmer()==35 && (Light.power&kWhite));
+    send(CmndLampDayLight,"0");assert(!(Light.power&kWhite));
+    send(CmndLampDayLight,"OFF");assert(!(Light.power&kWhite));     // off again: nothing changes
+    send(CmndLampNightLight,"ON");                                    // off -> night directly
+    states();
+    assert(day.find("\"OFF\",\"brightness\":35")!=std::string::npos);  // day dimmer kept
+    assert(YlxdKelvin(370)==2700 && YlxdKelvin(153)==6500 && YlxdKelvin(250)==4000);
+    assert(YlxdMired(2000)==370 && YlxdMired(9000)==153 && YlxdMired(4000)==250);
+    send(CmndLampNightLight,"OFF");
+    Light.power=kAllOn;loop();
+    mqtt_connected=false;
+  }
+  {
+    // LampPowerOnMode: daylight after a power cut unless the last group is wanted.
+    XdrvMailbox.data_len=0;CmndLampPowerOnMode();assert(response=="{\"LampPowerOnMode\":0}");
+    XdrvMailbox.data_len=1;XdrvMailbox.payload=2;CmndLampPowerOnMode();
+    assert(!Settings->lamp_power_on_mode);                            // out of range: unchanged
+    auto boot=[&](uint32_t reason){
+      reset_reason=reason;Xlgt12(FUNC_MODULE_INIT);Xlgt12(FUNC_PRE_INIT);
+    };
+    XdrvMailbox.payload=1;CmndLampNight();                            // night at 5%
+    const uint8_t day_dimmer=Settings->lamp_day_dimmer,night_dimmer=YlxdWhiteDimmer();
+    boot(REASON_SOFTWARE);                                            // restart/OTA: keep night
+    assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==night_dimmer);
+    boot(REASON_DEFAULT_RST);                                         // power cut: daylight
+    assert(!Settings->lamp_night && YlxdWhiteDimmer()==day_dimmer);
+    assert(Settings->lamp_night_dimmer==night_dimmer);
+    XdrvMailbox.payload=1;CmndLampPowerOnMode();assert(Settings->lamp_power_on_mode==1);
+    CmndLampNight();boot(REASON_DEFAULT_RST);                         // mode 1: keep night
+    assert(Settings->lamp_night==1 && YlxdWhiteDimmer()==night_dimmer);
+    XdrvMailbox.payload=0;CmndLampPowerOnMode();CmndLampNight();
+    Light.power=kAllOn;Xlgt12(FUNC_SET_CHANNELS);now+=600;Xlgt12(FUNC_LOOP);
   }
   Xlgt12(FUNC_ABOUT_TO_RESTART);assert(!duties[32]);
   assert(!duties[30] && !duties[37] && !duties[38]);

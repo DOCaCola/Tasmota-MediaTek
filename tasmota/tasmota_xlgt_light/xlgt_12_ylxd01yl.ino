@@ -46,7 +46,8 @@ bool YlxdApply(void) {
 
 // Select daylight or the night LED for the white group. Keeps power unchanged and restores
 // that group's dimmer.
-void YlxdSelectNight(uint32_t night) {
+// The sketch builder generates prototypes, so no default arguments here.
+void YlxdSwitchGroup(uint32_t night, bool publish) {
   if (Settings->lamp_night == night) return;
   if (Settings->lamp_night) Settings->lamp_night_dimmer=YlxdWhiteDimmer();
   else Settings->lamp_day_dimmer=YlxdWhiteDimmer();
@@ -55,7 +56,30 @@ void YlxdSelectNight(uint32_t night) {
       Settings->lamp_night_dimmer : Settings->lamp_day_dimmer, kYlxdWhiteDimmer);
   Light.update=true;
   if (Settings->save_data) TasmotaGlobal.save_data_counter = 2;
-  if (Settings->flag3.hass_tele_on_power) MqttPublishTeleState();
+  if (publish && Settings->flag3.hass_tele_on_power) MqttPublishTeleState();
+}
+void YlxdSelectNight(uint32_t night) { YlxdSwitchGroup(night, true); }
+
+// Kelvin for a CT in mired; the end points map to the stock table's 2700 K and 6500 K.
+unsigned YlxdKelvin(unsigned mired) {
+  if (mired >= ylxd01yl::kWarmMired) return 2700;
+  if (mired <= ylxd01yl::kColdMired) return 6500;
+  return 1000000u / mired;
+}
+unsigned YlxdMired(unsigned kelvin) {
+  if (kelvin <= 2700) return ylxd01yl::kWarmMired;
+  if (kelvin >= 6500) return ylxd01yl::kColdMired;
+  const unsigned mired = (1000000u + kelvin / 2) / kelvin;
+  return mired > ylxd01yl::kWarmMired ? ylxd01yl::kWarmMired :
+         mired < ylxd01yl::kColdMired ? ylxd01yl::kColdMired : mired;
+}
+
+// Value of `key` in a JSON-ish command payload, or -1.
+int YlxdJsonInt(const char* data, const char* key) {
+  const char* p = strstr(data, key);
+  if (!p) return -1;
+  p = strchr(p, ':');
+  return p ? atoi(p + 1) : -1;
 }
 
 // Night LED as its own light (Home Assistant JSON schema): on = night selected and the
@@ -114,12 +138,84 @@ void CmndLampNightLight(void) {
   }
   YlxdNightLightResponse();
 }
+// Main (daylight) LEDs as their own light, the counterpart of LampNightLight: on = daylight
+// selected and the white group powered, so the two lights are never on together.
+// State goes retained to stat/<topic>/DAYLIGHT on every change.
+struct { int16_t state=-1, brightness=-1; int32_t kelvin=-1; } YlxdDayPublished;
+void YlxdDayLightRefresh(void) { YlxdDayPublished.state = -1; }
+bool YlxdDayLightOn(void) { return !Settings->lamp_night && YlxdWhitePower(); }
+uint8_t YlxdDayLightBrightness(void) {
+  return Settings->lamp_night ? Settings->lamp_day_dimmer : YlxdWhiteDimmer();
+}
+void YlxdDayLightResponse(void) {
+  Response_P(PSTR("{\"state\":\"%s\",\"brightness\":%u,\"color_mode\":\"color_temp\",\"color_temp\":%u}"),
+             YlxdDayLightOn() ? "ON" : "OFF", YlxdDayLightBrightness(),
+             YlxdKelvin(light_state.getCT()));
+}
+void YlxdDayLightPublish(void) {
+  const int16_t state = YlxdDayLightOn(), brightness = YlxdDayLightBrightness();
+  const int32_t kelvin = YlxdKelvin(light_state.getCT());
+  if (!MqttIsConnected() ||
+      (state == YlxdDayPublished.state && brightness == YlxdDayPublished.brightness &&
+       kelvin == YlxdDayPublished.kelvin)) return;
+  YlxdDayPublished.state = state;
+  YlxdDayPublished.brightness = brightness;
+  YlxdDayPublished.kelvin = kelvin;
+  char topic[TOPSZ];
+  GetTopic_P(topic, STAT, TasmotaGlobal.mqtt_topic, PSTR("DAYLIGHT"));
+  YlxdDayLightResponse();
+  MqttPublish(topic, true);
+}
+
+// LampDayLight {"state":"ON","brightness":40,"color_temp":4000} | {"state":"OFF"} | ON | OFF | 0..100
+// ON selects daylight (leaving the night LED), applies brightness 1..100 and colour
+// temperature in Kelvin if given, and powers the white group. OFF switches the white group
+// off only while daylight is selected; with the night LED on it changes nothing.
+void CmndLampDayLight(void) {
+  if (XdrvMailbox.data_len) {
+    const char* data = XdrvMailbox.data;
+    int brightness = YlxdJsonInt(data, "brightness");
+    const int kelvin = YlxdJsonInt(data, "color_temp");
+    bool on = true;
+    if (brightness < 0 && data[0] >= '0' && data[0] <= '9') {
+      brightness = atoi(data);
+      on = brightness > 0;
+      if (!on) brightness = -1;
+    }
+    if (strstr(data, "OFF") || strstr(data, "off")) on = false;
+    if (on) {
+      YlxdSelectNight(0);
+      if (brightness >= 1 && brightness <= 100) {
+        light_controller.changeDimmer(brightness, kYlxdWhiteDimmer);
+        Settings->lamp_day_dimmer = brightness;
+      }
+      if (kelvin > 0) LightSetColorTemp(YlxdMired(kelvin));
+      Light.update = true;
+      if (!YlxdWhitePower()) ExecuteCommandPower(kYlxdWhiteDevice, POWER_ON, SRC_LIGHT);
+    } else if (!Settings->lamp_night && YlxdWhitePower()) {
+      ExecuteCommandPower(kYlxdWhiteDevice, POWER_OFF, SRC_LIGHT);
+    }
+  }
+  YlxdDayLightResponse();
+}
+
 void CmndLampNight(void) {
   if (XdrvMailbox.data_len && XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= 1) {
     YlxdSelectNight(XdrvMailbox.payload);
   }
   Response_P(PSTR("{\"LampNight\":%d,\"LampReady\":%s}"),
              Settings->lamp_night, YlxdReady ? "true" : "false");
+}
+
+// LampPowerOnMode 0: the white group starts as daylight after a power cut (default).
+// LampPowerOnMode 1: it starts with the group used last (daylight or night LED).
+// Software restarts and OTA always keep the last group.
+void CmndLampPowerOnMode(void) {
+  if (XdrvMailbox.data_len && XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= 1) {
+    Settings->lamp_power_on_mode = XdrvMailbox.payload;
+    if (Settings->save_data) TasmotaGlobal.save_data_counter = 2;
+  }
+  Response_P(PSTR("{\"LampPowerOnMode\":%u}"), Settings->lamp_power_on_mode);
 }
 void CmndLampStatus(void) {
   ylxd01yl::PwmStatus state;
@@ -145,8 +241,10 @@ void CmndLampStatus(void) {
 #endif
   ResponseAppend_P(PSTR("}}"));
 }
-const char kYlxdCommands[] PROGMEM = "Lamp|Night|Status|NightLight";
-void (* const YlxdCommands[])(void) PROGMEM = { &CmndLampNight, &CmndLampStatus, &CmndLampNightLight };
+const char kYlxdCommands[] PROGMEM = "Lamp|Night|Status|NightLight|DayLight|PowerOnMode";
+void (* const YlxdCommands[])(void) PROGMEM = { &CmndLampNight, &CmndLampStatus, &CmndLampNightLight,
+                                                &CmndLampDayLight, &CmndLampPowerOnMode };
+bool YlxdPowerOnDaylight = false;
 
 bool Xlgt12(uint32_t function) {
   switch (function) {
@@ -186,8 +284,16 @@ bool Xlgt12(uint32_t function) {
         Settings->light_fade=1;
         Settings->lamp_config_version=3;
       }
+      if (Settings->lamp_config_version < 4) {
+        Settings->lamp_power_on_mode=0;
+        Settings->lamp_config_version=4;
+      }
       Settings->light_correction=0;
       Settings->lamp_night = Settings->lamp_night == 1;
+      if (Settings->lamp_power_on_mode > 1) Settings->lamp_power_on_mode = 0;
+      // After a power cut (wall switch, relay) start as daylight unless LampPowerOnMode 1.
+      // The group is switched in FUNC_PRE_INIT, once the light state holds the dimmers.
+      YlxdPowerOnDaylight = !Settings->lamp_power_on_mode && ResetReason() == REASON_DEFAULT_RST;
       Settings->flag3.pwm_multi_channels = false;
       Settings->flag4.pwm_ct_mode = false;
 #ifdef MT7697_LAMP_CEILING4
@@ -205,6 +311,8 @@ bool Xlgt12(uint32_t function) {
     case FUNC_PRE_INIT:
       setCTRange(ylxd01yl::kColdMired,ylxd01yl::kWarmMired);
       light_controller.changeCTB(light_state.getCT(),light_state.getBriCT());
+      if (YlxdPowerOnDaylight) YlxdSwitchGroup(0, false);
+      YlxdPowerOnDaylight = false;
       return true;
     case FUNC_SET_CHANNELS: {
       const unsigned dimmer=YlxdWhiteDimmer();
@@ -213,9 +321,7 @@ bool Xlgt12(uint32_t function) {
         if (Settings->lamp_night) Settings->lamp_night_dimmer=dimmer;
         else Settings->lamp_day_dimmer=dimmer;
       }
-      unsigned kelvin=1000000u/light_state.getCT();
-      if (light_state.getCT()==ylxd01yl::kWarmMired) kelvin=2700;
-      if (light_state.getCT()==ylxd01yl::kColdMired) kelvin=6500;
+      const unsigned kelvin=YlxdKelvin(light_state.getCT());
       const auto target=ylxd01yl::target(kelvin,power ? dimmer : 0,Settings->lamp_night);
       const uint32_t duration=(LightGetFadeSetting() && !TasmotaGlobal.skip_light_fade &&
           Light.fade_initialized && Settings->light_scheme == LS_POWER) ?
@@ -260,6 +366,7 @@ bool Xlgt12(uint32_t function) {
 #endif
       if (changed) YlxdApply();
       YlxdNightLightPublish();
+      YlxdDayLightPublish();
       return true;
     }
     case FUNC_COMMAND:

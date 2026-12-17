@@ -48,6 +48,8 @@ With default FullTopic and Topic `ylxd01yl`:
 | `cmnd/ylxd01yl/CT` | `153..370` | Daylight CCT in mired |
 | `cmnd/ylxd01yl/LampNight` | `0` or `1` | Select daylight/night, retain power |
 | `cmnd/ylxd01yl/LampNightLight` | `{"state":"ON","brightness":40}`, `ON`, `OFF`, `0..100` | Night LED as its own light |
+| `cmnd/ylxd01yl/LampDayLight` | `{"state":"ON","brightness":40,"color_temp":4000}`, `ON`, `OFF`, `0..100` | Main LEDs as their own light (Kelvin) |
+| `cmnd/ylxd01yl/LampPowerOnMode` | `0` or `1` | After a power cut: daylight (0) or last group (1) |
 | `cmnd/ylxd01yl/State` | empty | Read current light/network state |
 | `cmnd/ylxd01yl/LampStatus` | empty | Group dimmers and PWM diagnostics |
 | `cmnd/ylxd01yl/Backlog` | `LampNight 1; Dimmer 7; Power ON` | Ordered commands |
@@ -80,8 +82,16 @@ It sends `LampNightLight`: ON selects the night LED, applies the brightness if g
 powers the white group; OFF powers it off and selects daylight again. The state is
 published retained to `stat/<topic>/NIGHTLIGHT` on every change and after rediscovery. The
 night LED has one channel, so there is no colour temperature. Discovery also clears the
-switch `homeassistant/switch/<MAC>_lampnight/config` of earlier builds. `SetOption19 1`
-clears the light together with the Tasmota discovery message.
+switch `homeassistant/switch/<MAC>_lampnight/config` of earlier builds.
+
+The Tasmota light shows the white group as on while the night LED is selected. Discovery
+therefore also announces the main LEDs as their own MQTT light,
+`homeassistant/light/<MAC>_daylight/config` (JSON schema, brightness and colour temperature
+in Kelvin, 2700–6500 K), sending `LampDayLight` and reading retained
+`stat/<topic>/DAYLIGHT`. It is on only while daylight is selected and powered, so the main
+and night lights are mutually exclusive in Home Assistant; disable the Tasmota white light
+there to avoid a duplicate. `SetOption19 1` clears both lights together with the Tasmota
+discovery message.
 
 The LinkIt BSP `WiFiUDP::remotePort()` returns `sin_port` in network byte order. The NTP
 client converts it (`NativeUdpPortFromWire`) before checking for source port 123; before

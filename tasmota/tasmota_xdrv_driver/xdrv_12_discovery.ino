@@ -239,8 +239,9 @@ void TasDiscoverMessage(void) {
 #ifdef USE_YLXD01YL_LIGHT
 /*********************************************************************************************\
  * YLXD01YL / Yeelight ceiling: the dedicated night LED (LampNight) is not a Tasmota light
- * channel, so hatasmota cannot show it. Announce it as a Home Assistant MQTT switch that
- * joins the Tasmota device through its MAC connection. SetOption19 1 removes it again.
+ * channel, so hatasmota cannot show it. Announce it, and the main LEDs as its exclusive
+ * counterpart, as Home Assistant MQTT lights that join the Tasmota device through its MAC
+ * connection. SetOption19 1 removes them again.
 \*********************************************************************************************/
 
 void TasDiscoverLampNight(void) {
@@ -268,6 +269,28 @@ void TasDiscoverLampNight(void) {
   snprintf_P(stopic, sizeof(stopic), PSTR("homeassistant/light/%s_nightlight/config"), NetworkUniqueId().c_str());
   MqttPublish(stopic, true);
   YlxdNightLightRefresh();                                     // publish the state again
+
+  // The main (daylight) LEDs as the night LED's counterpart: on only while daylight is
+  // selected, so the two lights are never on together (LampDayLight).
+  ResponseClear();
+  if (!Settings->flag.hass_discovery) {                        // SetOption19 0: announce
+    char cmnd_topic[TOPSZ];
+    char state_topic[TOPSZ];
+    char lwt_topic[TOPSZ];
+    GetTopic_P(cmnd_topic, CMND, TasmotaGlobal.mqtt_topic, PSTR("LampDayLight"));
+    GetTopic_P(state_topic, STAT, TasmotaGlobal.mqtt_topic, PSTR("DAYLIGHT"));
+    GetTopic_P(lwt_topic, TELE, TasmotaGlobal.mqtt_topic, S_LWT);
+    Response_P(PSTR("{\"name\":\"Hauptlicht\",\"uniq_id\":\"%s_daylight\",\"ic\":\"mdi:ceiling-light\","
+                    "\"schema\":\"json\",\"cmd_t\":\"%s\",\"stat_t\":\"%s\","
+                    "\"brightness\":true,\"bri_scl\":100,\"sup_clrm\":[\"color_temp\"],"
+                    "\"color_temp_kelvin\":true,\"min_kelvin\":2700,\"max_kelvin\":6500,"
+                    "\"avty_t\":\"%s\",\"pl_avail\":\"" MQTT_LWT_ONLINE "\",\"pl_not_avail\":\"" MQTT_LWT_OFFLINE "\","
+                    "\"dev\":{\"cns\":[[\"mac\",\"%s\"]]}}"),
+                    NetworkUniqueId().c_str(), cmnd_topic, state_topic, lwt_topic, NetworkMacAddress().c_str());
+  }
+  snprintf_P(stopic, sizeof(stopic), PSTR("homeassistant/light/%s_daylight/config"), NetworkUniqueId().c_str());
+  MqttPublish(stopic, true);
+  YlxdDayLightRefresh();                                       // publish the state again
 }
 #endif  // USE_YLXD01YL_LIGHT
 

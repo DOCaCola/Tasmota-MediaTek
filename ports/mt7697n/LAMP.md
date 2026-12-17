@@ -12,6 +12,16 @@ calibrated PWM targets and ordinary setting-transition algorithm.
   selects night, sets the brightness if given and powers the white group; OFF
   powers it off and selects daylight again. State is published retained to
   `stat/<topic>/NIGHTLIGHT`; discovery announces it as a dimmable light.
+- `LampDayLight` is its counterpart for the main LEDs
+  (`{"state":"ON","brightness":40,"color_temp":4000}` with Kelvin, also `ON`,
+  `OFF`, `0..100`). ON selects daylight, applies brightness and colour
+  temperature if given and powers the white group; OFF powers it off only while
+  daylight is selected. It reports ON only for daylight with power, so the main
+  and night lights are never on together. State is published retained to
+  `stat/<topic>/DAYLIGHT`; discovery announces it as a CCT light (2700–6500 K).
+- `LampPowerOnMode 0` (default, schema 4) starts the white group as daylight
+  after a power cut, for example from a wall switch or relay; `1` keeps the
+  group used last. Software restarts and OTA always keep the last group.
 - `Fade 0` applies targets immediately. `Fade 1` uses calibrated duty-space
   transitions. `Speed` sets duration to speed * 500 ms; scheduler interval 10 ms.
   New settings replace the current transition from its last emitted PWM duty.
