@@ -35,7 +35,8 @@ template<class... T> void Response_P(const char* f,T... a) {
   char b[512];snprintf(b,sizeof(b),f,a...);response=b;
 }
 template<class... T> void ResponseAppend_P(const char* f,T... a) {
-  char b[512];snprintf(b,sizeof(b),f,a...);response+=b;
+  // The trailing 0 is unused; it avoids -Wformat-security (on by default on Ubuntu) without arguments.
+  char b[512];snprintf(b,sizeof(b),f,a...,0);response+=b;
 }
 #define TOPSZ 64
 enum {STAT=1,POWER_OFF=0,POWER_ON=1,SRC_LIGHT=7};
