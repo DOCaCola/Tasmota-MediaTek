@@ -7,6 +7,11 @@ calibrated PWM targets and ordinary setting-transition algorithm.
 - `LampNight 0/1` selects day/night without changing power. Each group remembers
   its own dimmer. Schema 3 preserves the selected group's existing dimmer;
   the other defaults to day 10% or night 5%. Off retains brightness.
+- `LampNightLight` treats the night LED as its own light (Home Assistant JSON
+  schema: `{"state":"ON","brightness":40}`, also `ON`, `OFF`, `0..100`). ON
+  selects night, sets the brightness if given and powers the white group; OFF
+  powers it off and selects daylight again. State is published retained to
+  `stat/<topic>/NIGHTLIGHT`; discovery announces it as a dimmable light.
 - `Fade 0` applies targets immediately. `Fade 1` uses calibrated duty-space
   transitions. `Speed` sets duration to speed * 500 ms; scheduler interval 10 ms.
   New settings replace the current transition from its last emitted PWM duty.
@@ -35,8 +40,95 @@ stock fades between pure warm and pure cold temporarily substitute 320 for zero
 endpoints. Night/day never overlap. Updates reduce duties before increasing
 other channels, preserving bounds at each HAL call.
 
+## Yeelight Ceiling 3 calibration
+
+`build.py --lamp ceiling3` (define `MT7697_LAMP_CEILING3`) selects the daylight
+table of Yeelight Ceiling 3 (`yeelink.light.ceiling3`) stock 2.0.2_0048 at
+0x10140528 instead of the YLXD01YL table. Pins, PWM setup, converter algorithm
+(0x100ec71c), minimum brightness 15 for day and 0 for night, the 8% correction
+and the 320-count fade substitute are the same as in 1.5.9_0189; only the
+interior calibration points differ (2700 K and 6500 K endpoints are equal).
+`Status 2`/`Status 0` report the hardware as "YLXD01YL, Ceiling 3 calibration".
+
+Unicorn execution of the unmodified 2.0.2 converter matches the driver for all
+404101 Kelvin (2600-6600) x percent (0-100) pairs with either table, for both the
+runtime minimum 15 and the raw converter; with the YLXD01YL table it also
+reproduces the 1.5.9 vectors in this directory. `stock_ceiling3_vectors.h` and
+`stock_ceiling3_targets.h` hold the Ceiling 3 vectors used by the host and ARM
+tests. Like stock, 221 full-brightness Ceiling 3 targets between 4305 K and
+4577 K reach 4001-4002 combined counts (per-channel +0.49 rounding); the
+combined PWM bound of 4320 is unchanged.
+
+## Yeelight Ceiling 4 calibration
+
+`build.py --lamp ceiling4` (define `MT7697_LAMP_CEILING4`) targets Yeelight
+Ceiling 4 (`yeelink.light.ceiling4`) stock 2.0.2_0056. Its daylight converter
+(0x100eeef8), fade interpolation (0x100ee6d8), brightness scaling and
+correction are instruction-identical to the Ceiling 3; the differences are data:
+
+- daylight table at 0x10144018 (same row layout, own interior points);
+- floor 10% instead of 8% at table+0x154/+0x158. Stock uses this value three
+  times: the converter cut-off, the electrical correction (0.10 instead of
+  0.08) and the fade substitute for a zero endpoint (400 instead of 320
+  counts, combined PWM bound 4400);
+- night LED at 20 kHz with 2000 counts (stock PWM table 0x101509b8); night
+  duty is `percent × 20`, without correction, minimum brightness 0;
+- three ambient RGB outputs, GPIO29/PWM30 red, GPIO59/PWM38 green and
+  GPIO58/PWM37 blue at 20 kHz (2000 counts), configured like stock (zero duty
+  before pinmux).
+
+Unicorn execution of the unmodified 2.0.2_0056 converter matches the driver for
+all 404101 Kelvin x percent pairs, for the runtime minimum 15 and the raw
+converter. The stock fade code reproduces all 1800 inputs of
+`stock_fade_vectors.h` with an 8% floor; with the Ceiling 4 floor 479 daylight
+steps change, and `stock_ceiling4_fades.h` holds that output.
+`stock_ceiling4_vectors.h` and `stock_ceiling4_targets.h` hold the converter
+and target vectors. With the 10% floor added to both channels, stock reaches up
+to 4163 combined daylight counts (4162 K, 100%). `Status 2`/`Status 0` report
+"YLXD01YL, Ceiling 4 calibration".
+
+### Ceiling 4 ambient light
+
+The Ceiling 4 build is a Tasmota split light (`LT_RGBWC`, SetOption37 128, set
+by the driver): Power1/Dimmer1/Color is the ambient RGB light, Power2/Dimmer2/CT
+the white group. `LampNight` switches the white group between daylight and the
+night LED, so those two never run together, as in stock; the ambient light is
+independent. Home Assistant's Tasmota integration creates one RGB and one CT
+light; the night LED is announced as its own dimmable light (see `LampNightLight`). First boot sets the stock
+defaults: ambient orange (0xFF8000) at 100% and cold white at 10%, all off.
+
+`ylxd01yl_ambient.h` reproduces stock `yglc_mixer_rgb_compute` 0x100ef960 in RGB
+mode with the runtime configuration of `yglc_init_settings`: sRGB decoding
+(the 256 stock results of its own power approximation are tabulated), XYZ and
+xy, the pure-primary shortcut (exact or within the stock xy tolerance boxes),
+gamut mapping onto the device triangle (0x100ef690), the XYZ→device matrix with
+normalization (0x100ef600, 0x100ef574), brightness with minimum 5, the flux
+balancer (weights 165.34/239.5/43.716) and the power cap 0x100ee4fc
+(7.6/5.8/5.5 W per channel at full duty, 7 W total), then +0.49 rounding.
+Fused multiply-adds, operation order and the ARM comparison results for NaN
+(black) are kept. Two stock properties follow from this: white saturates at
+about 39% brightness (529/787/530 counts), and pure red is limited to 1842.
+
+Ambient fades use stock `rgb_interpolate` 0x100ef374: the night LED's scalar
+step per channel, linear while the brightness is unchanged and cubic when it
+changes (transition manager 0x100c233a). A command for one light does not
+restart a running fade of the other.
+
+Validation: the port matches the unmodified stock code in Unicorn for all
+16777216 colours at 100% and for 329682 further colour/brightness inputs (a 16-step grid at seven brightness levels, 300000
+random inputs and the primaries at every brightness); the
+stock interpolation matches the scalar step for 20000 random steps (60000
+channel values). `stock_ceiling4_ambient.h` holds 1606 conversion and 300 fade
+vectors from the stock code, checked on the host and on Cortex-M4
+(`arm_runtime_test.py`). `ambient_test.cpp` also checks the PWM power envelope
+(76r + 58g + 55b <= 140093, i.e. 7 W plus the rounding of three channels) for
+every colour at 1%, 39% and 100%; the PWM backend rejects any write outside it.
+
+## Pins and PWM
+
 GPIO31/PWM32 warm, GPIO32/PWM33 cold and GPIO30/PWM31 night use mux9, a 40 MHz
-source and 10 kHz PWM. Initialization writes zero before pinmux. Partial HAL
+source and 10 kHz PWM (Ceiling 4: night and the ambient outputs 20 kHz, see
+above). Initialization writes zero before pinmux. Partial HAL
 failure stops all outputs and disables updates until reboot. Restart turns them
 off. Hardware readback does not measure emitted light.
 

@@ -13,11 +13,12 @@ WORK = HERE.parents[2]
 SDK = WORK / "vendor/linkit/mt7697"
 TOOLS = WORK / "vendor/toolchain/gcc-arm-none-eabi-4.8.3-2014q1/bin"
 BUILD = HERE / "build/sdk-probe"
+EXE = ".exe" if os.name == "nt" else ""
 
 
 def command(name, args):
     result = subprocess.run(
-        [str(TOOLS / (name + ".exe")), *map(str, args)],
+        [str(TOOLS / (name + EXE)), *map(str, args)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     with (BUILD / "build.log").open("a", encoding="utf8") as log:
@@ -45,8 +46,14 @@ def main():
     parser.add_argument("--sdk-logs", action="store_true",
                         help="Enable vendor SDK logs and raw SDK UART stdout")
     parser.add_argument("--ctags", type=Path,
-                        default=WORK / "vendor/ctags/ctags-5.8-arduino11/ctags.exe",
+                        default=WORK / ("vendor/ctags/ctags-5.8-arduino11/ctags" + EXE),
                         help="Arduino ctags executable for application declarations")
+    parser.add_argument("--config-override", action="store_true",
+                        help="Define USE_CONFIG_OVERRIDE (tasmota/user_config_override.h, gitignored)")
+    parser.add_argument("--lamp", choices=["ylxd01yl", "ceiling3", "ceiling4"], default="ylxd01yl",
+                        help="Daylight calibration table: YLXD01YL (stock 1.5.9_0189), "
+                             "Yeelight Ceiling 3 (stock 2.0.2_0048) or Ceiling 4 (stock 2.0.2_0056, "
+                             "10%% floor, 20 kHz night LED, ambient RGB outputs held off)")
     parser.add_argument("--layout", choices=["sdk", "lamp"], default="sdk")
     parser.add_argument("--compiler", choices=["legacy", "gcc10", "gcc13", "gcc13-sdk-runtime"],
                         default="legacy", help="Experimental compiler/runtime selection.")
@@ -135,6 +142,12 @@ def main():
     ]
     if options.network_trace:
         definitions.append("MT7697_NETWORK_TRACE")
+    if options.config_override:
+        definitions.append("USE_CONFIG_OVERRIDE")
+    if options.lamp == "ceiling3":
+        definitions.append("MT7697_LAMP_CEILING3")
+    elif options.lamp == "ceiling4":
+        definitions.append("MT7697_LAMP_CEILING4")
     if options.sdk_logs:
         definitions += ["MT7697_SDK_LOGS", "MTK_DEBUG_LEVEL_INFO", "MTK_DEBUG_LEVEL_WARNING"]
     flags = machine + [
@@ -301,6 +314,7 @@ def main():
         "application": options.application,
         "network_trace": options.network_trace,
         "sdk_logs": options.sdk_logs,
+        "lamp_calibration": options.lamp,
         "dependencies_probe": options.dependencies and not options.application,
         "platform_probe": options.platform and not options.application,
         "binary_bytes": binary.stat().st_size,
