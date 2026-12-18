@@ -8,7 +8,15 @@
 #include <stdarg.h>
 #include <sys/time.h>
 #include "../ylxd01yl_light.h"
+#ifdef MT7697_LAMP_CEILING3
+#include "stock_ceiling3_vectors.h"
+#elif defined(MT7697_LAMP_CEILING4)
+#include "stock_ceiling4_vectors.h"
+#include "../ylxd01yl_ambient.h"
+#include "stock_ceiling4_ambient.h"
+#else
 #include "stock_light_vectors.h"
+#endif
 #include "../../../lib/default/Ext-printf/src/ext_printf.h"
 #include "../../../lib/default/Ext-printf/src/arm_va.h"
 
@@ -48,7 +56,7 @@ extern "C" int run_tests() {
     if (d.warm!=p.warm || d.cold!=p.cold) return 13;
   }
   for (unsigned b=0;b<=100;++b) {
-    if (ylxd01yl::nightFraction(b/100.0f)!=b*40) return 14;
+    if (ylxd01yl::nightFraction(b/100.0f)!=b*ylxd01yl::kNightPeriodCounts/100) return 14;
   }
   // Check register-save and stack slots, including replay of rewritten args.
   if (!arguments(12, 1,2,3,4,5,6,7,8,9,10,11,12)) { return 1; }
@@ -99,5 +107,15 @@ extern "C" int run_tests() {
   for (const auto& v:stock_targets) {
     if (!ylxd01yl::equal(ylxd01yl::target(v.kelvin,v.percent,false),v.result)) return 21;
   }
+#ifdef MT7697_LAMP_CEILING4
+  for (const auto& v:stock_ambient) {
+    const auto o=ylxd01yl::ambient(v.r,v.g,v.b,v.percent);
+    if (o.r!=v.pwm[0] || o.g!=v.pwm[1] || o.b!=v.pwm[2]) return 22;
+  }
+  for (const auto& v:stock_ambient_fades) {
+    for (unsigned i=0;i<3;++i)
+      if (ylxd01yl::scalar(v.start[i],v.end[i],v.k,v.n,v.previous[i],v.cubic)!=v.result[i]) return 23;
+  }
+#endif
   return 0;
 }

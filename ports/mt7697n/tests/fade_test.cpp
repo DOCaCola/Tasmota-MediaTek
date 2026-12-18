@@ -8,7 +8,7 @@ int main() {
   for (const auto& v:stock_fades) {
     const auto d=transition(v.start,v.end,v.k,v.n,v.previous,v.night,v.cubic);
     assert(equal(d,v.result));
-    assert(d.warm<=4000 && d.cold<=4000 && d.warm+d.cold<=4320);
+    assert(d.warm<=kPeriodCounts && d.cold<=kPeriodCounts && d.warm+d.cold<=kMaxCombinedCounts);
     assert(!d.night || (!d.warm && !d.cold));
   }
   for (const auto& v:stock_targets) assert(equal(target(v.kelvin,v.percent,false),v.result));

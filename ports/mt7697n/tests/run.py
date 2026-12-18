@@ -51,15 +51,27 @@ if __name__ == "__main__":
     subprocess.run([sys.executable, str(HERE / "sketch_test.py")], check=True)
     subprocess.run([sys.executable, str(HERE / "package_test.py")], check=True)
     subprocess.run([sys.executable, str(HERE / "remote_test.py"), "--cxx", options.cxx], check=True)
-    for name, sources in (
-        ("lamp", [HERE / "lamp_test.cpp"]),
-        ("fade", [HERE / "fade_test.cpp"]),
-        ("lamp-driver", [HERE / "lamp_driver_test.cpp", PORT / "ylxd01yl_pwm.cpp"]),
-        ("pwm", [HERE / "pwm_test.cpp", PORT / "ylxd01yl_pwm.cpp"]),
+    ceiling3 = ["-DMT7697_LAMP_CEILING3"]
+    ceiling4 = ["-DMT7697_LAMP_CEILING4"]
+    for name, sources, defines in (
+        ("lamp", [HERE / "lamp_test.cpp"], []),
+        ("lamp-ceiling3", [HERE / "lamp_test.cpp"], ceiling3),
+        ("lamp-ceiling4", [HERE / "lamp_test.cpp"], ceiling4),
+        ("fade", [HERE / "fade_test.cpp"], []),
+        ("fade-ceiling3", [HERE / "fade_test.cpp"], ceiling3),
+        ("fade-ceiling4", [HERE / "fade_test.cpp"], ceiling4),
+        ("lamp-driver", [HERE / "lamp_driver_test.cpp", PORT / "ylxd01yl_pwm.cpp"], []),
+        ("lamp-driver-ceiling3", [HERE / "lamp_driver_test.cpp", PORT / "ylxd01yl_pwm.cpp"],
+         ceiling3),
+        ("lamp-driver-ceiling4", [HERE / "lamp_driver_test.cpp", PORT / "ylxd01yl_pwm.cpp"],
+         ceiling4),
+        ("pwm", [HERE / "pwm_test.cpp", PORT / "ylxd01yl_pwm.cpp"], []),
+        ("pwm-ceiling4", [HERE / "pwm_test.cpp", PORT / "ylxd01yl_pwm.cpp"], ceiling4),
+        ("ambient-ceiling4", [HERE / "ambient_test.cpp"], ceiling4),
     ):
         executable = output / (name + ".exe")
         subprocess.run([options.cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                        "-I" + str(PORT), "-I" + str(HERE),
+                        *defines, "-I" + str(PORT), "-I" + str(HERE),
                         *map(str, sources), "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
     for trace in (False, True):
